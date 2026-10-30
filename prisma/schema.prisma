@@ -1,15 +1,10 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
-// Get a free hosted Postgres database in seconds: `npx create-db`
-
 generator client {
   provider = "prisma-client-js"
-  output   = "../lib/generated/prisma"
 }
 
 datasource db {
   provider = "mongodb"
+  url      = env("DATABASE_URL")
 }
 
 enum UserRole {
@@ -19,12 +14,15 @@ enum UserRole {
 }
 
 model User {
-  id       String    @id @default(auto()) @map("_id") @db.ObjectId
-  name     String?
-  email    String    @unique
-  image    String?
-  accounts Account[]
-  role     UserRole  @default(USER)
+  id            String    @id @default(auto()) @map("_id") @db.ObjectId
+  name          String?
+  email         String    @unique
+  emailVerified DateTime? // <-- Added this to fix Google login
+  image         String?
+  role          UserRole  @default(USER)
+  
+  accounts      Account[]
+  sessions      Session[] // <-- Added relation for sessions
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -36,9 +34,9 @@ model Account {
   type              String
   provider          String
   providerAccountId String
-  refresh_token     String? @db.String
-  access_token      String? @db.String
-  expires_at        Int?
+  refresh_token     String? @db.String // <-- Fixed snake_case
+  access_token      String? @db.String // <-- Fixed snake_case
+  expires_at        Int?                // <-- Fixed snake_case
   token_type        String?
   scope             String?
   id_token          String? @db.String
@@ -51,4 +49,15 @@ model Account {
 
   @@unique([provider, providerAccountId])
   @@index([userId])
+}
+
+model Session {
+  id           String   @id @default(auto()) @map("_id") @db.ObjectId
+  sessionToken String   @unique
+  userId       String   @db.ObjectId
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }

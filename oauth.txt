@@ -1,0 +1,3 @@
+#google cloud console new project:
+name: vibeCraft
+project id: vibecraft-513117
