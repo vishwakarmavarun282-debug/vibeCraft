@@ -247,12 +247,11 @@ export default function ProjectTable({
                       <DropdownMenuContent align="end" className="w-48">
                         <DropdownMenuItem>
                           {/* <MarkedToggleButton
-        markedForRevision={project.Starmark[0]?.isMarked}
-        id={project.id}
-      /> */}
+                          markedForRevision={project.Starmark[0]?.isMarked}
+                          id={project.id}
+                           /> */}
                         </DropdownMenuItem>
 
-                        {/* Added asChild so DropdownMenuItem correctly passes behavior/styles directly to Link */}
                         <DropdownMenuItem>
                           <Link
                             href={`/playground/${project.id}`}
@@ -263,7 +262,6 @@ export default function ProjectTable({
                           </Link>
                         </DropdownMenuItem>
 
-                        {/* Added asChild so DropdownMenuItem correctly passes behavior/styles directly to Link */}
                         <DropdownMenuItem>
                           <Link
                             href={`/playground/${project.id}`}
@@ -320,19 +318,34 @@ export default function ProjectTable({
         </Table>
       </div>
 
+     
       {/* Edit Project Dialog */}
       <Dialog open={editDialogOpen} onOpenChange={setEditDialogOpen}>
-        <DialogContent className="sm:max-w-106.25">
-          <DialogHeader>
-            <DialogTitle>Edit Project</DialogTitle>
-            <DialogDescription>
-              Make changes to your project details here. Click save when you're
-              done.
-            </DialogDescription>
+        <DialogContent className="sm:max-w-lg border-border/40 bg-background/95 backdrop-blur-xl shadow-2xl p-6 sm:p-7">
+          <DialogHeader className="space-y-3">
+            <div className="flex items-center gap-3">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary border border-primary/20 shadow-inner">
+                <Edit3 className="h-5 w-5" />
+              </div>
+              <div>
+                <DialogTitle className="text-xl font-semibold tracking-wider text-foreground">
+                  Edit Project
+                </DialogTitle>
+                <DialogDescription className="text-sm text-muted-foreground mt-0.5">
+                  Make changes to your project details below.
+                </DialogDescription>
+              </div>
+            </div>
           </DialogHeader>
-          <div className="grid gap-4 py-4">
+
+          <div className="grid gap-5 py-5">
             <div className="grid gap-2">
-              <Label htmlFor="title">Project Title</Label>
+              <Label
+                htmlFor="title"
+                className="text-xs font-medium text-muted-foreground uppercase tracking-wider"
+              >
+                Project Title
+              </Label>
               <Input
                 id="title"
                 value={editData.title}
@@ -340,10 +353,17 @@ export default function ProjectTable({
                   setEditData((prev) => ({ ...prev, title: e.target.value }))
                 }
                 placeholder="Enter project title"
+                className="h-10 bg-muted/30 border-border/60 focus-visible:ring-primary/20"
               />
             </div>
+
             <div className="grid gap-2">
-              <Label htmlFor="description">Description</Label>
+              <Label
+                htmlFor="description"
+                className="text-xs font-medium text-muted-foreground uppercase tracking-wider"
+              >
+                Description
+              </Label>
               <Textarea
                 id="description"
                 value={editData.description}
@@ -354,16 +374,19 @@ export default function ProjectTable({
                   }))
                 }
                 placeholder="Enter project description"
-                rows={3}
+                rows={4}
+                className="resize-none bg-muted/30 border-border/60 focus-visible:ring-primary/20 leading-relaxed"
               />
             </div>
           </div>
-          <DialogFooter>
+
+          <DialogFooter className="gap-3 sm:gap-2">
             <Button
               type="button"
               variant="outline"
               onClick={() => setEditDialogOpen(false)}
               disabled={isLoading}
+              className="border-border/60 hover:bg-muted hover:text-foreground transition-all px-4"
             >
               Cancel
             </Button>
@@ -371,8 +394,16 @@ export default function ProjectTable({
               type="button"
               onClick={handleUpdateProject}
               disabled={isLoading || !editData.title.trim()}
+              className="px-5 shadow-lg shadow-primary/10 transition-all font-medium"
             >
-              {isLoading ? "Saving..." : "Save Changes"}
+              {isLoading ? (
+                <span className="flex items-center gap-2">
+                  <span className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
+                  Saving...
+                </span>
+              ) : (
+                "Save Changes"
+              )}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -380,23 +411,52 @@ export default function ProjectTable({
 
       {/* Delete Confirmation Dialog */}
       <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete Project</AlertDialogTitle>
-            <AlertDialogDescription>
-              Are you sure you want to delete "{selectedProject?.title}"? This
-              action cannot be undone. All files and data associated with this
-              project will be permanently removed.
-            </AlertDialogDescription>
+        <AlertDialogContent className="sm:max-w-lg border-destructive/20 bg-background/95 backdrop-blur-xl shadow-2xl p-6 sm:p-7">
+          <AlertDialogHeader className="space-y-4">
+            <div className="flex items-start gap-4">
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-destructive/10 text-destructive border border-destructive/20 shadow-inner">
+                <Trash2 className="h-5 w-5" />
+              </div>
+              <div className="space-y-1 pt-0.5">
+                <AlertDialogTitle className="text-xl font-semibold tracking-wider text-foreground">
+                  Delete Project
+                </AlertDialogTitle>
+                <AlertDialogDescription className="text-sm text-muted-foreground">
+                  This action is irreversible and permanent.
+                </AlertDialogDescription>
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-muted/50 p-4 border border-border/50 text-sm text-muted-foreground leading-relaxed">
+              You are about to permanently delete{" "}
+              <span className="font-semibold text-foreground">
+                "{selectedProject?.title}"
+              </span>
+              . All associated files, code, and configuration data will be
+              permanently removed.
+            </div>
           </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={isLoading}>Cancel</AlertDialogCancel>
+
+          <AlertDialogFooter className="mt-6 gap-3 sm:gap-2">
+            <AlertDialogCancel
+              disabled={isLoading}
+              className="border-border/60 hover:bg-muted hover:text-foreground transition-all px-4"
+            >
+              Cancel
+            </AlertDialogCancel>
             <AlertDialogAction
               onClick={handleDeleteProject}
               disabled={isLoading}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90 shadow-lg shadow-destructive/20 transition-all font-medium px-4"
             >
-              {isLoading ? "Deleting..." : "Delete Project"}
+              {isLoading ? (
+                <span className="flex items-center gap-2">
+                  <span className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
+                  Deleting...
+                </span>
+              ) : (
+                "Yes, Delete Project"
+              )}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

@@ -79,7 +79,7 @@ model Playground {
   title         String
   description   String?
   template      Templates      @default(REACT)
-  //templateFiles TemplateFile[]
+  templateFiles TemplateFile[]
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
   Starmark      StarMark[]
@@ -98,3 +98,12 @@ model Playground {
 
   @@unique([userId, playgroundId])
 } 
+
+model TemplateFile {
+  id           String     @id @default(cuid()) @map("_id")
+  content      Json
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+  playgroundId String     @unique
+  playground   Playground @relation(fields: [playgroundId], references: [id], onDelete: Cascade)
+}
