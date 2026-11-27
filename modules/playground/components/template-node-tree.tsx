@@ -216,7 +216,7 @@ const TemplateNode = ({
         };
         onAddFolder(newFolder, currentPath);
       }
-      setIsNewFileDialogOpen(false);
+      setIsNewFolderDialogOpen(false);
     };
 
    const handleRenameSubmit = (newFolderName: string) => {

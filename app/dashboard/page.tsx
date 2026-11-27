@@ -24,7 +24,7 @@ const DashboardMainPage = async () => {
         <AddNewButton />
         <AddRepo />
       </div>
-      <div className="mt-10 flex flex-col justify-center items-center w-full">
+      <div className="mt-2 flex flex-col justify-center items-center w-full">
         {playgrounds && playgrounds.length === 0 ? (
           <EmptyState />
         ) : (

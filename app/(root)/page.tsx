@@ -23,10 +23,10 @@ export default function Home() {
         <Button
           variant="default"
           size="lg"
-          className="mb-4 bg-linear-to-r from-amber-400 via-yellow-400 to-yellow-500 hover:from-amber-500 hover:via-yellow-500 hover:to-yellow-600 text-black font-semibold shadow-lg shadow-yellow-500/20 transition-all duration-300"
+          className="mb-4 bg-linear-to-r from-amber-400 via-yellow-400 to-yellow-500 hover:from-amber-500 hover:via-yellow-500 hover:to-yellow-600 text-lg text-black font-semibold shadow-lg shadow-yellow-500/20 transition-all duration-300"
         >
           Get Started
-          <ArrowUpRight className="w-3.5 h-3.5 ml-1" />
+          <ArrowUpRight className="w-4 h-4 ml-1" />
         </Button>
       </Link>
     </div>

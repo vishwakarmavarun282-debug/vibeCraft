@@ -2,10 +2,16 @@ import { TemplateFile, TemplateFolder } from "./path-to-json";
 
 export function findFilePath(
   file: TemplateFile,
-  folder: TemplateFolder,
+  folder: TemplateFolder | null | undefined,
   pathSoFar: string[] = []
 ): string | null {
+  if (!folder || !Array.isArray(folder.items)) {
+    return null;
+  }
+
   for (const item of folder.items) {
+    if (!item) continue;
+
     if ("folderName" in item) {
       const res = findFilePath(file, item, [...pathSoFar, item.folderName]);
       if (res) return res;
@@ -23,7 +29,6 @@ export function findFilePath(
   }
   return null;
 }
-
 
 export async function longPoll<T>(
   url: string,
@@ -62,23 +67,26 @@ export async function longPoll<T>(
   }
 }
 
-  // Helper function to generate unique file ID
+// Helper function to generate unique file ID
 /**
- * Generates a unique file ID based on file location in folder structure
- * @param file The template file
- * @param rootFolder The root template folder containing all files
- * @returns A unique file identifier including full path
+- Generates a unique file ID based on file location in folder structure
+- @param file The template file
+- @param rootFolder The root template folder containing all files
+- @returns A unique file identifier including full path
  */
-export const generateFileId = (file: TemplateFile, rootFolder: TemplateFolder): string => {
+export const generateFileId = (
+  file: TemplateFile,
+  rootFolder: TemplateFolder | null | undefined
+): string => {
   // Find the file's path in the folder structure
-  const path = findFilePath(file, rootFolder)?.replace(/^\/+/, '') || '';
-  
+  const path = findFilePath(file, rootFolder)?.replace(/^\/+/, "") || "";
+
   // Handle empty/undefined file extension
   const extension = file.fileExtension?.trim();
-  const extensionSuffix = extension ? `.${extension}` : '';
+  const extensionSuffix = extension ? `.${extension}` : "";
 
   // Combine path and filename
   return path
     ? `${path}/${file.filename}${extensionSuffix}`
     : `${file.filename}${extensionSuffix}`;
-}
+};
