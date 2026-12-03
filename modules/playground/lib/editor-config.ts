@@ -224,43 +224,40 @@ export const configureMonaco = (monaco: Monaco) => {
   
   // Configure additional editor settings
   monaco.languages.typescript.javascriptDefaults.setDiagnosticsOptions({
-    noSemanticValidation: false,
+    noSemanticValidation: true,
     noSyntaxValidation: false,
   });
   
   monaco.languages.typescript.typescriptDefaults.setDiagnosticsOptions({
-    noSemanticValidation: false,
+    noSemanticValidation: true,
     noSyntaxValidation: false,
   });
 
-  // Set compiler options for better IntelliSense
-  monaco.languages.typescript.javascriptDefaults.setCompilerOptions({
-    target: monaco.languages.typescript.ScriptTarget.Latest,
-    allowNonTsExtensions: true,
+  // 👇 Replace lines ~222–255 with this:
+  const sharedCompilerOptions = {
+    target: monaco.languages.typescript.ScriptTarget.ESNext,
+    module: monaco.languages.typescript.ModuleKind.ESNext,
     moduleResolution: monaco.languages.typescript.ModuleResolutionKind.NodeJs,
-    module: monaco.languages.typescript.ModuleKind.CommonJS,
-    noEmit: true,
-    esModuleInterop: true,
-    jsx: monaco.languages.typescript.JsxEmit.React,
-    reactNamespace: "React",
+    jsx: monaco.languages.typescript.JsxEmit.ReactJSX,
     allowJs: true,
-    typeRoots: ["node_modules/@types"],
-  });
-
-  monaco.languages.typescript.typescriptDefaults.setCompilerOptions({
-    target: monaco.languages.typescript.ScriptTarget.ES2020,
+    checkJs: false,
     allowNonTsExtensions: true,
-    moduleResolution: monaco.languages.typescript.ModuleResolutionKind.NodeJs,
-    module: monaco.languages.typescript.ModuleKind.CommonJS,
-    noEmit: true,
     esModuleInterop: true,
     allowSyntheticDefaultImports: true,
-    jsx: monaco.languages.typescript.JsxEmit.React,
-    reactNamespace: "React",
-    allowJs: true,
-    typeRoots: ["node_modules/@types"],
-  });
+    noEmit: true,
+    skipLibCheck: true,
+  };
+
+  monaco.languages.typescript.javascriptDefaults.setCompilerOptions(
+    sharedCompilerOptions
+  );
+  monaco.languages.typescript.typescriptDefaults.setCompilerOptions(
+    sharedCompilerOptions
+  );
+  monaco.languages.typescript.typescriptDefaults.setEagerModelSync(true);
+  monaco.languages.typescript.javascriptDefaults.setEagerModelSync(true);
 };
+
 
 export const defaultEditorOptions = {
   // Font settings

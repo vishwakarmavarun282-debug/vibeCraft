@@ -5,29 +5,15 @@ import { useParams } from "next/navigation";
 
 import { usePlayground } from "@/modules/playground/hooks/usePlayground";
 import { useFileExplorer } from "@/modules/playground/hooks/useFileExplorer";
-import { TemplateFile } from "@/modules/playground/lib/path-to-json";
+import {
+  TemplateFile,
+  TemplateFolder,
+} from "@/modules/playground/lib/path-to-json";
 
 import { toast } from "sonner";
-import React, { useEffect } from "react";
+import React, { useEffect, useState, useRef, useCallback } from "react";
 
-import {
-  FileText,
-  FolderOpen,
-  AlertCircle,
-  Save,
-  X,
-  Settings,
-  Bot,
-} from "lucide-react";
-
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { FileText, AlertCircle, X, Settings, Bot } from "lucide-react";
 
 import {
   DropdownMenu,
@@ -36,12 +22,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import {
-  Tooltip,
-  TooltipProvider,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import {
   ResizableHandle,
   ResizablePanel,
@@ -51,10 +32,13 @@ import { Separator } from "@/components/ui/separator";
 import { SidebarInset, SidebarTrigger } from "@/components/ui/sidebar";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useState } from "react";
 import PlaygroundEditor from "@/modules/playground/components/playground-editor";
+import { useWebContainer } from "@/modules/webcontainers/hooks/useWebContainer";
+import WebContainerPreview from "@/modules/webcontainers/components/webcontainer-preview";
+import LoadingStep from "@/components/ui/loader";
+import { findFilePath } from "@/modules/playground/lib";
 
-const page = () => {
+const Page = () => {
   const { id } = useParams<{ id: string }>();
   const [isPreviewVisible, setIsPreviewVisible] = useState(true);
   const { playgroundData, templateData, isLoading, error, saveTemplateData } =
@@ -79,6 +63,19 @@ const page = () => {
     setOpenFiles,
   } = useFileExplorer();
 
+  const {
+    serverUrl,
+    isLoading: containerLoading,
+    error: containerError,
+    instance,
+    writeFileSync,
+    // @ts-ignore
+  } = useWebContainer({ templateData });
+
+  const lastSyncedContent = useRef<Map<string, string>>(new Map());
+
+  const syncTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   useEffect(() => {
     setPlaygroundId(id);
   }, [id, setPlaygroundId]);
@@ -89,27 +86,306 @@ const page = () => {
     }
   }, [templateData, setTemplateData, openFiles.length]);
 
+  const wrappedHandleAddFile = useCallback(
+    (newFile: TemplateFile, parentPath: string) => {
+      return handleAddFile(
+        newFile,
+        parentPath,
+        writeFileSync,
+        instance,
+        saveTemplateData,
+      );
+    },
+    [handleAddFile, writeFileSync, instance, saveTemplateData],
+  );
+
+  const wrappedHandleAddFolder = useCallback(
+    (newFolder: TemplateFolder, parentPath: string) => {
+      return handleAddFolder(newFolder, parentPath, instance, saveTemplateData);
+    },
+    [handleAddFolder, instance, saveTemplateData],
+  );
+
+  const wrappedHandleDeleteFile = useCallback(
+    (file: TemplateFile, parentPath: string) => {
+      return handleDeleteFile(file, parentPath, saveTemplateData);
+    },
+    [handleDeleteFile, saveTemplateData],
+  );
+
+  const wrappedHandleDeleteFolder = useCallback(
+    (folder: TemplateFolder, parentPath: string) => {
+      return handleDeleteFolder(folder, parentPath, saveTemplateData);
+    },
+    [handleDeleteFolder, saveTemplateData],
+  );
+
+  const wrappedHandleRenameFile = useCallback(
+    (
+      file: TemplateFile,
+      newFilename: string,
+      newExtension: string,
+      parentPath: string,
+    ) => {
+      return handleRenameFile(
+        file,
+        newFilename,
+        newExtension,
+        parentPath,
+        saveTemplateData,
+      );
+    },
+    [handleRenameFile, saveTemplateData],
+  );
+
+  const wrappedHandleRenameFolder = useCallback(
+    (folder: TemplateFolder, newFolderName: string, parentPath: string) => {
+      return handleRenameFolder(
+        folder,
+        newFolderName,
+        parentPath,
+        saveTemplateData,
+      );
+    },
+    [handleRenameFolder, saveTemplateData],
+  );
+
+  useEffect(() => {
+    return () => {
+      if (syncTimeoutRef.current) {
+        clearTimeout(syncTimeoutRef.current);
+      }
+    };
+  }, []);
+
   const activeFile = openFiles.find((file) => file.id === activeFileId);
   const hasUnsavedChanges = openFiles.some((file) => file.hasUnsavedChanges);
 
+  const getFileRelativePath = useCallback(
+    (file: TemplateFile): string => {
+      const fileName = `${file.filename}.${file.fileExtension}`;
+
+      const findPath = (
+        folder: typeof templateData,
+        prefix = "",
+      ): string | null => {
+        if (!folder?.items) return null;
+        for (const item of folder.items) {
+          if ("folderName" in item) {
+            const nextPrefix = prefix
+              ? `${prefix}/${item.folderName}`
+              : item.folderName;
+            const found = findPath(item, nextPrefix);
+            if (found) return found;
+          } else if (
+            item.filename === file.filename &&
+            item.fileExtension === file.fileExtension
+          ) {
+            return prefix ? `${prefix}/${fileName}` : fileName;
+          }
+        }
+        return null;
+      };
+
+      return findPath(templateData) || fileName;
+    },
+    [templateData],
+  );
+
+  const handleEditorChange = useCallback(
+    (value: string) => {
+      if (!activeFileId || !activeFile) return;
+
+      updateFileContent(activeFileId, value);
+
+      if (instance) {
+        if (syncTimeoutRef.current) {
+          clearTimeout(syncTimeoutRef.current);
+        }
+        const targetPath = getFileRelativePath(activeFile);
+        syncTimeoutRef.current = setTimeout(() => {
+          writeFileSync(targetPath, value).catch((err) => {
+            console.warn("WebContainer sync failed:", err);
+          });
+        }, 300);
+      }
+    },
+    [
+      activeFileId,
+      activeFile,
+      instance,
+      getFileRelativePath,
+      updateFileContent,
+      writeFileSync,
+    ],
+  );
+
   const handleFileSelect = (file: TemplateFile) => {
-    console.log("Handlepath", file);
+    console.log("HandlePath", file);
     openFile(file);
   };
 
-  console.log(templateData);
-  console.log("Playground data:", playgroundData);
+  const handleSave = useCallback(
+    async (fileId?: string) => {
+      const targetFileId = fileId || activeFileId;
+      if (!targetFileId) return;
+      const fileToSave = openFiles.find((f) => f.id === targetFileId);
+      if (!fileToSave) return;
+      const latestTemplateData = useFileExplorer.getState().templateData;
+      if (!latestTemplateData) return;
+      try {
+        const filePath = findFilePath(fileToSave, latestTemplateData);
+        if (!filePath) {
+          toast.error(
+            `Could not find path for file: ${fileToSave.filename}.${fileToSave.fileExtension}`,
+          );
+          return;
+        }
+        const updatedTemplateData = JSON.parse(
+          JSON.stringify(latestTemplateData),
+        );
 
-  // // Create wrapper functions that pass sacveTemplateData
-  // const wrapperHandleAddFile = useCallback(
-  //   (newFile: TemplateFile, parentPath: string) => {
-  //     return handleAddFile(
-  //       newFile,
-  //       parentPath,
-  //       write
-  //     )
-  //   }
-  // )
+        const updateFileContent = (items: any[]): any[] =>
+          items.map((item) => {
+            if ("folderName" in item) {
+              return { ...item, items: updateFileContent(item.items) };
+            } else if (
+              item.filename === fileToSave.filename &&
+              item.fileExtension === fileToSave.fileExtension
+            ) {
+              return { ...item, content: fileToSave.content };
+            }
+            return item;
+          });
+        updatedTemplateData.items = updateFileContent(
+          updatedTemplateData.items,
+        );
+        // Sync with WebContainer
+        if (writeFileSync) {
+          await writeFileSync(filePath, fileToSave.content);
+          lastSyncedContent.current.set(fileToSave.id, fileToSave.content);
+          if (instance && instance.fs) {
+            await instance.fs.writeFile(filePath, fileToSave.content);
+          }
+        }
+
+        // Use saveTemplateData to persist changes
+        await saveTemplateData(updatedTemplateData);
+        setTemplateData(updatedTemplateData);
+
+        // Update open files
+        const updatedOpenFiles = openFiles.map((f) =>
+          f.id === targetFileId
+            ? {
+                ...f,
+                content: fileToSave.content,
+                originalContent: fileToSave.content,
+                hasUnsavedChanges: false,
+              }
+            : f,
+        );
+        setOpenFiles(updatedOpenFiles);
+
+        toast.success(
+          `Saved ${fileToSave.filename}.${fileToSave.fileExtension}`,
+        );
+      } catch (error) {
+        console.error("Error saving file:", error);
+        toast.error(
+          `Failed to save ${fileToSave.filename}.${fileToSave.fileExtension}`,
+        );
+        throw error;
+      }
+    },
+    [
+      activeFileId,
+      openFiles,
+      writeFileSync,
+      instance,
+      saveTemplateData,
+      setTemplateData,
+      setOpenFiles,
+    ],
+  );
+
+  const handleSaveAll = async () => {
+    const unsavedFiles = openFiles.filter((f) => f.hasUnsavedChanges);
+
+    if (unsavedFiles.length === 0) {
+      toast.info("No unsaved changes");
+      return;
+    }
+
+    try {
+      await Promise.all(unsavedFiles.map((f) => handleSave(f.id)));
+      toast.success(`Saved ${unsavedFiles.length} file(s)`);
+    } catch (error) {
+      toast.error("Failed to save some files");
+    }
+  };
+
+  // Add event to save file by click ctrl + s
+  React.useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey && e.key === "s") {
+        e.preventDefault();
+        handleSave();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [handleSave]);
+
+  React.useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey && e.shiftKey && e.key === "s") {
+        e.preventDefault();
+        handleSaveAll();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [handleSaveAll]);
+
+  if (error) {
+    return (
+      <div className="flex h-[calc(100vh-4rem)] flex-col items-center justify-center p-4">
+        <AlertCircle className="mb-4 h-12 w-12 text-red-500" />
+        <h2 className="mb-2 text-xl font-semibold text-red-600">
+          Something went wrong
+        </h2>
+        <p className="mb-4 text-gray-600">{error}</p>
+        <Button onClick={() => window.location.reload()} variant="destructive">
+          Try again
+        </Button>
+      </div>
+    );
+  }
+
+  if (isLoading) {
+    return (
+      <div className="flex h-[calc(100vh-4rem)] flex-col items-center justify-center p-4">
+        <div className="w-full max-w-md rounded-lg border p-6 shadow-sm">
+          <h2 className="mb-6 text-center text-xl font-semibold">
+            Loading Playground
+          </h2>
+          <div className="mb-8">
+            <LoadingStep
+              currentStep={1}
+              step={1}
+              label="Loading playground data"
+            />
+            <LoadingStep
+              currentStep={2}
+              step={2}
+              label="Setting up environment"
+            />
+            <LoadingStep currentStep={3} step={3} label="Ready to code" />
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <TooltipProvider delay={150}>
@@ -118,10 +394,17 @@ const page = () => {
           data={templateData!}
           onFileSelect={handleFileSelect}
           selectedFile={activeFile}
+          title="File Explorer"
+          onAddFile={wrappedHandleAddFile}
+          onAddFolder={wrappedHandleAddFolder}
+          onDeleteFile={wrappedHandleDeleteFile}
+          onDeleteFolder={wrappedHandleDeleteFolder}
+          onRenameFile={wrappedHandleRenameFile}
+          onRenameFolder={wrappedHandleRenameFolder}
         />
 
         <SidebarInset className="flex min-w-0 flex-1 flex-col overflow-hidden">
-          <header className="flex h-14 sm:h-16 shrink-0 items-center justify-between gap-2 border-b bg-background/95 px-3 sm:px-4 backdrop-blur-sm">
+          <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b bg-background/95 px-3 backdrop-blur-sm sm:h-16 sm:px-4">
             <div className="flex min-w-0 flex-1 items-center gap-2">
               <SidebarTrigger className="-ml-1 shrink-0 transition-transform duration-200 ease-out hover:scale-105 active:scale-95" />
               <Separator orientation="vertical" className="mr-1 h-4 shrink-0" />
@@ -137,46 +420,46 @@ const page = () => {
             </div>
             <div className="flex shrink-0 items-center gap-3">
               {/* Save */}
-              <div className="relative inline-flex group">
+              <div className="group relative inline-flex">
                 <button
                   type="button"
-                  onClick={() => {}}
+                  onClick={() => handleSave()}
                   disabled={!activeFile || !activeFile.hasUnsavedChanges}
-                  className="inline-flex h-9 items-center justify-center rounded-md bg-linear-to-r from-amber-400 via-yellow-300 to-amber-400 px-3.5 sm:px-4 text-sm font-semibold text-zinc-950 shadow-[0_0_20px_rgba(250,204,21,0.35)] transition-all duration-300 ease-out hover:-translate-y-0.5 hover:from-yellow-300 hover:via-amber-300 hover:to-yellow-400 hover:shadow-[0_0_26px_rgba(250,204,21,0.55)] active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/80 disabled:pointer-events-none disabled:translate-y-0 disabled:opacity-65 disabled:saturate-75 disabled:shadow-none"
+                  className="inline-flex h-9 items-center justify-center rounded-md bg-linear-to-r from-amber-400 via-yellow-300 to-amber-400 px-3.5 text-sm font-semibold text-zinc-950 shadow-[0_0_20px_rgba(250,204,21,0.35)] transition-all duration-300 ease-out hover:-translate-y-0.5 hover:from-yellow-300 hover:via-amber-300 hover:to-yellow-400 hover:shadow-[0_0_26px_rgba(250,204,21,0.55)] active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/80 disabled:pointer-events-none disabled:translate-y-0 disabled:opacity-65 disabled:saturate-75 disabled:shadow-none sm:px-4"
                 >
                   Save
                 </button>
-                <span className="pointer-events-none absolute -bottom-8 left-1/2 z-50 -translate-x-1/2 translate-y-1 whitespace-nowrap rounded-md border border-amber-400/35 bg-zinc-950/95 px-2 py-1 text-[11px] font-medium text-amber-300 shadow-lg opacity-0 transition-all duration-200 ease-out group-hover:translate-y-0 group-hover:opacity-100">
+                <span className="pointer-events-none absolute -bottom-8 left-1/2 z-50 -translate-x-1/2 translate-y-1 whitespace-nowrap rounded-md border border-amber-400/35 bg-zinc-950/95 px-2 py-1 text-[11px] font-medium text-amber-300 opacity-0 shadow-lg transition-all duration-200 ease-out group-hover:translate-y-0 group-hover:opacity-100">
                   Ctrl + S
                 </span>
               </div>
 
               {/* Save All */}
-              <div className="relative inline-flex group">
+              <div className="group relative inline-flex">
                 <button
                   type="button"
-                  onClick={() => {}}
+                  onClick={handleSaveAll}
                   disabled={!hasUnsavedChanges}
-                  className="inline-flex h-9 items-center justify-center rounded-md bg-linear-to-r from-amber-400 via-yellow-300 to-amber-400 px-3.5 sm:px-4 text-sm font-semibold text-zinc-950 shadow-[0_0_20px_rgba(250,204,21,0.35)] transition-all duration-300 ease-out hover:-translate-y-0.5 hover:from-yellow-300 hover:via-amber-300 hover:to-yellow-400 hover:shadow-[0_0_26px_rgba(250,204,21,0.55)] active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/80 disabled:pointer-events-none disabled:translate-y-0 disabled:opacity-65 disabled:saturate-75 disabled:shadow-none"
+                  className="inline-flex h-9 items-center justify-center rounded-md bg-linear-to-r from-amber-400 via-yellow-300 to-amber-400 px-3.5 text-sm font-semibold text-zinc-950 shadow-[0_0_20px_rgba(250,204,21,0.35)] transition-all duration-300 ease-out hover:-translate-y-0.5 hover:from-yellow-300 hover:via-amber-300 hover:to-yellow-400 hover:shadow-[0_0_26px_rgba(250,204,21,0.55)] active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/80 disabled:pointer-events-none disabled:translate-y-0 disabled:opacity-65 disabled:saturate-75 disabled:shadow-none sm:px-4"
                 >
                   Save All
                 </button>
-                <span className="pointer-events-none absolute -bottom-8 left-1/2 z-50 -translate-x-1/2 translate-y-1 whitespace-nowrap rounded-md border border-amber-400/35 bg-zinc-950/95 px-2 py-1 text-[11px] font-medium text-amber-300 shadow-lg opacity-0 transition-all duration-200 ease-out group-hover:translate-y-0 group-hover:opacity-100">
+                <span className="pointer-events-none absolute -bottom-8 left-1/2 z-50 -translate-x-1/2 translate-y-1 whitespace-nowrap rounded-md border border-amber-400/35 bg-zinc-950/95 px-2 py-1 text-[11px] font-medium text-amber-300 opacity-0 shadow-lg transition-all duration-200 ease-out group-hover:translate-y-0 group-hover:opacity-100">
                   Ctrl + Shift + S
                 </span>
               </div>
 
               {/* Toggle AI */}
-              <div className="relative inline-flex group">
+              <div className="group relative inline-flex">
                 <button
                   type="button"
                   onClick={() => {}}
                   disabled={!hasUnsavedChanges}
-                  className="inline-flex h-9 items-center justify-center gap-1 rounded-md bg-linear-to-r from-amber-400 via-yellow-300 to-amber-400 px-3.5 sm:px-4 text-sm font-semibold text-zinc-950 shadow-[0_0_20px_rgba(250,204,21,0.35)] transition-all duration-300 ease-out hover:-translate-y-0.5 hover:from-yellow-300 hover:via-amber-300 hover:to-yellow-400 hover:shadow-[0_0_26px_rgba(250,204,21,0.55)] active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/80 disabled:pointer-events-none disabled:translate-y-0 disabled:opacity-65 disabled:saturate-75 disabled:shadow-none"
+                  className="inline-flex h-9 items-center justify-center gap-1 rounded-md bg-linear-to-r from-amber-400 via-yellow-300 to-amber-400 px-3.5 text-sm font-semibold text-zinc-950 shadow-[0_0_20px_rgba(250,204,21,0.35)] transition-all duration-300 ease-out hover:-translate-y-0.5 hover:from-yellow-300 hover:via-amber-300 hover:to-yellow-400 hover:shadow-[0_0_26px_rgba(250,204,21,0.55)] active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/80 disabled:pointer-events-none disabled:translate-y-0 disabled:opacity-65 disabled:saturate-75 disabled:shadow-none sm:px-4"
                 >
-                  <Bot className="h-5.5 w-5.5 shrink" />
+                  <Bot className="h-5.5 w-5.5 shrink-0" />
                 </button>
-                <span className="pointer-events-none absolute -bottom-8 left-1/2 z-50 -translate-x-1/2 translate-y-1 whitespace-nowrap rounded-md border border-amber-400/35 bg-zinc-950/95 px-2 py-1 text-[11px] font-medium text-amber-300 shadow-lg opacity-0 transition-all duration-200 ease-out group-hover:translate-y-0 group-hover:opacity-100">
+                <span className="pointer-events-none absolute -bottom-8 left-1/2 z-50 -translate-x-1/2 translate-y-1 whitespace-nowrap rounded-md border border-amber-400/35 bg-zinc-950/95 px-2 py-1 text-[11px] font-medium text-amber-300 opacity-0 shadow-lg transition-all duration-200 ease-out group-hover:translate-y-0 group-hover:opacity-100">
                   Toggle AI for assistance
                 </span>
               </div>
@@ -268,18 +551,37 @@ const page = () => {
                     className="h-full w-full"
                   >
                     <ResizablePanel
-                      defaultSize={100}
-                      minSize={20}
+                      defaultSize={isPreviewVisible ? 50 : 100}
+                      minSize={25}
                       className="min-h-0"
                     >
                       <PlaygroundEditor
                         activeFile={activeFile}
                         content={activeFile?.content || ""}
-                        onContentChange={(value) =>
-                          activeFileId && updateFileContent(activeFileId, value)
-                        }
+                        onContentChange={handleEditorChange}
                       />
                     </ResizablePanel>
+
+                    {isPreviewVisible && (
+                      <>
+                        <ResizableHandle withHandle />
+                        <ResizablePanel
+                          defaultSize={50}
+                          minSize={25}
+                          className="min-h-0"
+                        >
+                          <WebContainerPreview
+                            templateData={templateData!}
+                            instance={instance}
+                            writeFileSync={writeFileSync}
+                            isLoading={containerLoading}
+                            error={containerError}
+                            serverUrl={serverUrl!}
+                            forceResetup={false}
+                          />
+                        </ResizablePanel>
+                      </>
+                    )}
                   </ResizablePanelGroup>
                 </div>
               </div>
@@ -305,4 +607,4 @@ const page = () => {
   );
 };
 
-export default page;
+export default Page;
