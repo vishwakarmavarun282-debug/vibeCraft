@@ -2,10 +2,16 @@
 
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
-import { currentUser } from "@/modules/auth/actions";
+import { resolveDatabaseUserId } from "@/modules/auth/actions";
 import type { CollectionSummary } from "@/modules/dashboard/actions/bulk";
 
 const OBJECT_ID_REGEX = /^[0-9a-fA-F]{24}$/;
+
+function assertObjectId(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return OBJECT_ID_REGEX.test(trimmed) ? trimmed : null;
+}
 
 export interface CollectionProjectItem {
   id: string;
@@ -31,30 +37,15 @@ function revalidateCollectionPaths() {
   revalidatePath("/repositories");
 }
 
-async function resolveValidUserObjectId(): Promise<string | null> {
-  const user = await currentUser();
-  if (!user) return null;
-
-  if (user.id && OBJECT_ID_REGEX.test(user.id)) {
-    return user.id;
-  }
-
-  if (user.email) {
-    const dbUser = await db.user.findUnique({
-      where: { email: user.email },
-      select: { id: true },
-    });
-    if (dbUser?.id && OBJECT_ID_REGEX.test(dbUser.id)) {
-      return dbUser.id;
-    }
-  }
-
-  return null;
+async function getSafeUserId(): Promise<string | null> {
+  const rawId = await resolveDatabaseUserId();
+  const safeId = assertObjectId(rawId);
+  return safeId;
 }
 
 export async function getCollectionsWithProjects(): Promise<CollectionDetail[]> {
   try {
-    const userId = await resolveValidUserObjectId();
+    const userId = await getSafeUserId();
     if (!userId) return [];
 
     return await db.collection.findMany({
@@ -91,11 +82,19 @@ export async function getCollectionSummariesForUser(): Promise<CollectionSummary
 export async function createCollectionAction(data: {
   name: string;
   description?: string;
-}) {
+}): Promise<{
+  success: boolean;
+  error?: string;
+  collectionId?: string;
+  collection?: CollectionDetail;
+}> {
   try {
-    const userId = await resolveValidUserObjectId();
+    const userId = await getSafeUserId();
     if (!userId) {
-      return { success: false, error: "You must be signed in." };
+      return {
+        success: false,
+        error: "Session user ID is invalid. Please sign out and sign in again.",
+      };
     }
 
     const trimmedName = data.name.trim();
@@ -109,10 +108,26 @@ export async function createCollectionAction(data: {
         description: data.description?.trim() || null,
         userId,
       },
+      include: {
+        playgrounds: {
+          orderBy: { updatedAt: "desc" },
+          select: {
+            id: true,
+            title: true,
+            description: true,
+            template: true,
+            updatedAt: true,
+          },
+        },
+      },
     });
 
     revalidateCollectionPaths();
-    return { success: true, collectionId: created.id };
+    return {
+      success: true,
+      collectionId: created.id,
+      collection: created,
+    };
   } catch (error) {
     console.error("Error creating collection:", error);
     return { success: false, error: "Failed to create collection." };
@@ -124,9 +139,10 @@ export async function renameCollectionAction(
   data: { name: string; description?: string },
 ) {
   try {
-    const userId = await resolveValidUserObjectId();
-    if (!userId) {
-      return { success: false, error: "You must be signed in." };
+    const userId = await getSafeUserId();
+    const safeCollectionId = assertObjectId(collectionId);
+    if (!userId || !safeCollectionId) {
+      return { success: false, error: "Invalid request ID." };
     }
 
     const trimmedName = data.name.trim();
@@ -135,7 +151,7 @@ export async function renameCollectionAction(
     }
 
     await db.collection.updateMany({
-      where: { id: collectionId, userId },
+      where: { id: safeCollectionId, userId },
       data: {
         name: trimmedName,
         description: data.description?.trim() || null,
@@ -155,13 +171,14 @@ export async function removeProjectFromCollectionAction(
   playgroundId: string,
 ) {
   try {
-    const userId = await resolveValidUserObjectId();
-    if (!userId) {
-      return { success: false, error: "You must be signed in." };
+    const userId = await getSafeUserId();
+    const safeCollectionId = assertObjectId(collectionId);
+    if (!userId || !safeCollectionId || !playgroundId.trim()) {
+      return { success: false, error: "Invalid ID provided." };
     }
 
     const ownerCollection = await db.collection.findFirst({
-      where: { id: collectionId, userId },
+      where: { id: safeCollectionId, userId },
       select: { id: true },
     });
 
@@ -171,9 +188,9 @@ export async function removeProjectFromCollectionAction(
 
     await db.playground.updateMany({
       where: {
-        id: playgroundId,
+        id: playgroundId.trim(),
         userId,
-        collectionId,
+        collectionId: safeCollectionId,
       },
       data: {
         collectionId: null,
@@ -190,13 +207,14 @@ export async function removeProjectFromCollectionAction(
 
 export async function deleteCollectionAction(collectionId: string) {
   try {
-    const userId = await resolveValidUserObjectId();
-    if (!userId) {
-      return { success: false, error: "You must be signed in." };
+    const userId = await getSafeUserId();
+    const safeCollectionId = assertObjectId(collectionId);
+    if (!userId || !safeCollectionId) {
+      return { success: false, error: "Invalid collection ID." };
     }
 
     await db.collection.deleteMany({
-      where: { id: collectionId, userId },
+      where: { id: safeCollectionId, userId },
     });
 
     revalidateCollectionPaths();

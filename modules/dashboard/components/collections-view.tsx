@@ -1,7 +1,8 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { format } from "date-fns";
 import {
   FolderPlus,
@@ -50,6 +51,9 @@ interface CollectionsViewProps {
 }
 
 export function CollectionsView({ initialCollections }: CollectionsViewProps) {
+  const router = useRouter();
+  const [collections, setCollections] =
+    useState<CollectionDetail[]>(initialCollections);
   const [searchQuery, setSearchQuery] = useState("");
   const [activeCollectionId, setActiveCollectionId] = useState<string | null>(
     initialCollections[0]?.id ?? null,
@@ -64,16 +68,20 @@ export function CollectionsView({ initialCollections }: CollectionsViewProps) {
   const [descriptionInput, setDescriptionInput] = useState("");
   const [isPending, startTransition] = useTransition();
 
+  useEffect(() => {
+    setCollections(initialCollections);
+  }, [initialCollections]);
+
   const filteredCollections = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return initialCollections;
-    return initialCollections.filter(
+    if (!q) return collections;
+    return collections.filter(
       (col) =>
         col.name.toLowerCase().includes(q) ||
         (col.description ?? "").toLowerCase().includes(q) ||
         col.playgrounds.some((p) => p.title.toLowerCase().includes(q)),
     );
-  }, [initialCollections, searchQuery]);
+  }, [collections, searchQuery]);
 
   const selectedCollection = useMemo(() => {
     if (!filteredCollections.length) return null;
@@ -106,11 +114,18 @@ export function CollectionsView({ initialCollections }: CollectionsViewProps) {
         toast.error(res.error || "Failed to create collection.");
         return;
       }
-      toast.success("Collection created");
-      setCreateOpen(false);
+      if (res.collection) {
+        setCollections((prev) => [
+          res.collection!,
+          ...prev.filter((c) => c.id !== res.collection!.id),
+        ]);
+      }
       if (res.collectionId) {
         setActiveCollectionId(res.collectionId);
       }
+      toast.success("Collection created");
+      setCreateOpen(false);
+      router.refresh();
     });
   };
 
@@ -118,8 +133,12 @@ export function CollectionsView({ initialCollections }: CollectionsViewProps) {
     e.preventDefault();
     if (!editTarget) return;
 
+    const targetId = editTarget.id;
+    const trimmedName = nameInput.trim();
+    const trimmedDescription = descriptionInput.trim() || null;
+
     startTransition(async () => {
-      const res = await renameCollectionAction(editTarget.id, {
+      const res = await renameCollectionAction(targetId, {
         name: nameInput,
         description: descriptionInput,
       });
@@ -127,8 +146,21 @@ export function CollectionsView({ initialCollections }: CollectionsViewProps) {
         toast.error(res.error || "Failed to update collection.");
         return;
       }
+      setCollections((prev) =>
+        prev.map((col) =>
+          col.id === targetId
+            ? {
+                ...col,
+                name: trimmedName || col.name,
+                description: trimmedDescription,
+                updatedAt: new Date(),
+              }
+            : col,
+        ),
+      );
       toast.success("Collection updated");
       setEditTarget(null);
+      router.refresh();
     });
   };
 
@@ -142,24 +174,39 @@ export function CollectionsView({ initialCollections }: CollectionsViewProps) {
         toast.error(res.error || "Failed to remove project.");
         return;
       }
+      setCollections((prev) =>
+        prev.map((col) =>
+          col.id === collectionId
+            ? {
+                ...col,
+                playgrounds: col.playgrounds.filter((p) => p.id !== playgroundId),
+              }
+            : col,
+        ),
+      );
       toast.success("Removed project from collection");
+      router.refresh();
     });
   };
 
   const handleDeleteCollection = () => {
     if (!deleteTarget) return;
 
+    const targetId = deleteTarget.id;
+
     startTransition(async () => {
-      const res = await deleteCollectionAction(deleteTarget.id);
+      const res = await deleteCollectionAction(targetId);
       if (!res.success) {
         toast.error(res.error || "Failed to delete collection.");
         return;
       }
-      toast.success("Collection deleted");
-      if (activeCollectionId === deleteTarget.id) {
+      setCollections((prev) => prev.filter((col) => col.id !== targetId));
+      if (activeCollectionId === targetId) {
         setActiveCollectionId(null);
       }
+      toast.success("Collection deleted");
       setDeleteTarget(null);
+      router.refresh();
     });
   };
 
