@@ -50,6 +50,7 @@ export async function openGitHubRepositoryByUrl(
         title: snapshot.title,
         description: snapshot.description,
         template: snapshot.template,
+        isGitHubRepo: true,
         userId: user.id,
         templateFiles: {
           create: {
@@ -64,6 +65,7 @@ export async function openGitHubRepositoryByUrl(
 
     revalidatePath("/dashboard");
     revalidatePath("/repositories");
+    revalidatePath("/projects");
 
     return {
       success: true,
@@ -95,7 +97,10 @@ export async function getUserRepositories(): Promise<RepositoryListItem[]> {
     if (!user?.id) return [];
 
     return await db.playground.findMany({
-      where: { userId: user.id },
+      where: {
+        userId: user.id,
+        isGitHubRepo: true,
+      },
       orderBy: { updatedAt: "desc" },
       select: {
         id: true,

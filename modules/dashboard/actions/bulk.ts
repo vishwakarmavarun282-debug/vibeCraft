@@ -2,11 +2,11 @@
 
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
-import { currentUser } from "@/modules/auth/actions";
+import { resolveDatabaseUserId } from "@/modules/auth/actions";
 
 export async function bulkDeleteProjectsByIds(projectIds: string[]) {
-  const user = await currentUser();
-  if (!user?.id || projectIds.length === 0) {
+  const userId = await resolveDatabaseUserId();
+  if (!userId || projectIds.length === 0) {
     return { success: false, error: "No projects selected." };
   }
 
@@ -14,11 +14,12 @@ export async function bulkDeleteProjectsByIds(projectIds: string[]) {
     await db.playground.deleteMany({
       where: {
         id: { in: projectIds },
-        userId: user.id,
+        userId,
       },
     });
 
     revalidatePath("/dashboard");
+    revalidatePath("/projects");
     revalidatePath("/repositories");
     revalidatePath("/collections");
     return { success: true };
@@ -35,11 +36,10 @@ export interface CollectionSummary {
 }
 
 export async function getUserCollections(): Promise<CollectionSummary[]> {
-  const user = await currentUser();
-  if (!user?.id) return [];
+  const userId = await resolveDatabaseUserId();
+  if (!userId) return [];
 
   try {
-    // Adjust model/relation names if your Prisma schema uses different field names
     const collections = await (db as unknown as {
       collection?: {
         findMany: (args: unknown) => Promise<
@@ -51,7 +51,7 @@ export async function getUserCollections(): Promise<CollectionSummary[]> {
         >;
       };
     }).collection?.findMany({
-      where: { userId: user.id },
+      where: { userId },
       orderBy: { updatedAt: "desc" },
       select: {
         id: true,
@@ -79,8 +79,8 @@ export async function addProjectsToCollection(params: {
   collectionId?: string;
   newCollectionName?: string;
 }) {
-  const user = await currentUser();
-  if (!user?.id || params.projectIds.length === 0) {
+  const userId = await resolveDatabaseUserId();
+  if (!userId || params.projectIds.length === 0) {
     return { success: false, error: "Select at least one project." };
   }
 
@@ -104,7 +104,7 @@ export async function addProjectsToCollection(params: {
       const created = await dbAny.collection.create({
         data: {
           name: params.newCollectionName.trim(),
-          userId: user.id,
+          userId,
           playgrounds: {
             connect: params.projectIds.map((id) => ({ id })),
           },
@@ -112,6 +112,8 @@ export async function addProjectsToCollection(params: {
       });
 
       revalidatePath("/dashboard");
+      revalidatePath("/projects");
+      revalidatePath("/repositories");
       revalidatePath("/collections");
       return { success: true, collectionName: created.name };
     }
@@ -127,6 +129,8 @@ export async function addProjectsToCollection(params: {
       });
 
       revalidatePath("/dashboard");
+      revalidatePath("/projects");
+      revalidatePath("/repositories");
       revalidatePath("/collections");
       return { success: true, collectionName: updated.name };
     }

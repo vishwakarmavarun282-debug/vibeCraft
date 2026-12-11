@@ -19,13 +19,14 @@ export function Footer() {
           xmlns="http://www.w3.org/2000/svg"
           viewBox="0 0 24 24"
           fill="currentColor"
+          
           className="
             h-5 w-5
             text-zinc-500 dark:text-zinc-400
             transition-all duration-300 ease-in-out
             group-hover:text-zinc-900
-            dark:group-hover:text-zinc-100
-            group-hover:scale-110
+            dark:group-hover:text-zinc-200
+            group-hover:scale-120
           "
           aria-hidden="true"
         >

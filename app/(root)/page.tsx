@@ -13,7 +13,7 @@ export default function Home() {
         </h1>
       </div>
 
-      <p className="mt-2 text-lg text-center text-gray-600 dark:text-gray-400 px-5 py-5 max-w-2xl">
+      <p className="mt-1 text-lg text-center text-gray-600 dark:text-gray-400 px-5 py-5 max-w-2xl">
         VibeCraft is a powerful and intelligent code editor that enhances your
         coding experience with advanced features and seamless integration. It is
         designed to help you write, debug, and optimize your code efficiently.
@@ -22,10 +22,10 @@ export default function Home() {
         <Button
           variant="default"
           size="lg"
-          className="mb-4 bg-linear-to-r from-amber-400 via-yellow-400 to-yellow-500 hover:from-amber-500 hover:via-yellow-500 hover:to-yellow-600 text-lg text-black font-semibold shadow-lg shadow-yellow-500/20 transition-all duration-300"
+          className="mb-3 bg-linear-to-r from-amber-400 via-yellow-400 to-yellow-500 hover:from-amber-500 hover:via-yellow-500 hover:to-yellow-600 text-base text-black font-semibold shadow-lg shadow-yellow-500/20 transition-all duration-300"
         >
           Get Started
-          <ArrowUpRight className="w-4 h-4 ml-1" />
+          <ArrowUpRight className="w-4 h-4 ml-1" size={16} />
         </Button>
       </Link>
     </div>

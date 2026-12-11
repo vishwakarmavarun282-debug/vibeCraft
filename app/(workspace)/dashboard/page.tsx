@@ -11,10 +11,18 @@ import {
 } from "@/modules/dashboard/actions";
 
 const EmptyState = () => (
-  <div className="flex flex-col items-center justify-center py-16">
-    <img src="/empty-state.svg" alt="No projects" className="mb-4 h-48 w-48" />
-    <h2 className="text-xl font-semibold text-gray-500">No projects found</h2>
-    <p className="text-gray-400">Create a new project to get started!</p>
+  <div className="flex w-full flex-col items-center justify-center rounded-2xl border border-dashed border-border/60 bg-card/30 px-6 py-16 text-center">
+    <img
+      src="/empty-state.svg"
+      alt="No projects"
+      className="mb-5 h-40 w-40 opacity-90"
+    />
+    <h2 className="text-lg font-semibold text-foreground">
+      No projects found
+    </h2>
+    <p className="mt-1 max-w-xs text-sm text-muted-foreground">
+      Create a new project to get started!
+    </p>
   </div>
 );
 
@@ -22,12 +30,18 @@ const DashboardMainPage = async () => {
   const playgrounds = await getAllPlaygroundForUser();
 
   return (
-    <div className="flex w-full flex-col space-y-6 px-2 pb-8 pt-2 md:px-4">
-      <div className="grid w-full grid-cols-1 gap-6 md:grid-cols-2">
+    <div className="mx-auto flex w-full max-w-7xl flex-col gap-8 px-2 pb-24 pt-4 md:px-6">
+      
+
+      <section
+        aria-label="Quick actions"
+        className="grid w-full grid-cols-1 gap-5 md:grid-cols-2"
+      >
         <AddNewButton />
         <AddRepo />
-      </div>
-      <div className="mt-2 flex w-full flex-col items-center justify-center">
+      </section>
+
+      <section className="flex w-full flex-col">
         <DashboardSearchView
           playgrounds={playgrounds ?? []}
           onDeleteProject={deleteProjectById}
@@ -36,7 +50,7 @@ const DashboardMainPage = async () => {
           onDuplicateProject={duplicateProjectById}
           emptyState={<EmptyState />}
         />
-      </div>
+      </section>
     </div>
   );
 };

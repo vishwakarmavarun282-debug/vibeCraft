@@ -14,7 +14,7 @@ export interface Project {
     description:string
     template:string
     createdAt: Date
-    updateAt: Date
+    updatedAt: Date
     userId: string
     user: string
     

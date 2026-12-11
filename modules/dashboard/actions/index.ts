@@ -1,9 +1,16 @@
 "use server";
 
-import { currentUser } from "@/modules/auth/actions";
+import { resolveDatabaseUserId } from "@/modules/auth/actions";
 import { db } from "@/lib/db";
 import { Prisma, Templates } from "@prisma/client";
 import { revalidatePath } from "next/cache";
+
+function revalidateWorkspacePaths() {
+  revalidatePath("/dashboard");
+  revalidatePath("/projects");
+  revalidatePath("/repositories");
+  revalidatePath("/collections");
+}
 
 export const createPlayground = async (data: {
   title: string;
@@ -12,7 +19,8 @@ export const createPlayground = async (data: {
 }) => {
   const { template, title, description } = data;
 
-  const user = await currentUser();
+  const userId = await resolveDatabaseUserId();
+  if (!userId) return null;
 
   try {
     const playground = await db.playground.create({
@@ -20,9 +28,11 @@ export const createPlayground = async (data: {
         title,
         description,
         template,
-        userId: user?.id!,
+        isGitHubRepo: false,
+        userId,
       },
     });
+    revalidateWorkspacePaths();
     return playground;
   } catch (error) {
     console.log(error);
@@ -31,11 +41,16 @@ export const createPlayground = async (data: {
 };
 
 export const getAllPlaygroundForUser = async () => {
-  const user = await currentUser();
+  const userId = await resolveDatabaseUserId();
+  if (!userId) return [];
+
   try {
     const playground = await db.playground.findMany({
       where: {
-        userId: user?.id,
+        userId,
+      },
+      orderBy: {
+        updatedAt: "desc",
       },
       include: {
         user: true,
@@ -44,7 +59,55 @@ export const getAllPlaygroundForUser = async () => {
     return playground;
   } catch (error) {
     console.log(error);
-    return null;
+    return [];
+  }
+};
+
+export const getStarterProjectsForUser = async () => {
+  const userId = await resolveDatabaseUserId();
+  if (!userId) return [];
+
+  try {
+    return await db.playground.findMany({
+      where: {
+        userId,
+        NOT: {
+          isGitHubRepo: true,
+        },
+      },
+      orderBy: {
+        updatedAt: "desc",
+      },
+      include: {
+        user: true,
+      },
+    });
+  } catch (error) {
+    console.error("Error fetching starter projects:", error);
+    return [];
+  }
+};
+
+export const getGitHubRepositoriesForUser = async () => {
+  const userId = await resolveDatabaseUserId();
+  if (!userId) return [];
+
+  try {
+    return await db.playground.findMany({
+      where: {
+        userId,
+        isGitHubRepo: true,
+      },
+      orderBy: {
+        updatedAt: "desc",
+      },
+      include: {
+        user: true,
+      },
+    });
+  } catch (error) {
+    console.error("Error fetching GitHub repositories:", error);
+    return [];
   }
 };
 
@@ -53,7 +116,7 @@ export const deleteProjectById = async (id: string) => {
     await db.playground.delete({
       where: { id },
     });
-    revalidatePath("/dashboard");
+    revalidateWorkspacePaths();
   } catch (error) {
     console.log(error);
   }
@@ -66,9 +129,9 @@ export const editProjectById = async (
   try {
     await db.playground.update({
       where: { id },
-      data: data,
+      data,
     });
-    revalidatePath("/dashboard");
+    revalidateWorkspacePaths();
   } catch (error) {
     console.log(error);
   }
@@ -92,6 +155,7 @@ export const duplicateProjectById = async (id: string) => {
         title: `${originalPlayground.title} (Copy)`,
         description: originalPlayground.description,
         template: originalPlayground.template,
+        isGitHubRepo: originalPlayground.isGitHubRepo,
         userId: originalPlayground.userId,
         ...(firstTemplateFile
           ? {
@@ -105,7 +169,7 @@ export const duplicateProjectById = async (id: string) => {
       },
     });
 
-    revalidatePath("/dashboard");
+    revalidateWorkspacePaths();
 
     return duplicatedPlayground;
   } catch (error) {

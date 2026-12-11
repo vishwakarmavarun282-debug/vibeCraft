@@ -5,6 +5,8 @@ import { db } from "@/lib/db";
 import { currentUser } from "@/modules/auth/actions";
 import type { CollectionSummary } from "@/modules/dashboard/actions/bulk";
 
+const OBJECT_ID_REGEX = /^[0-9a-fA-F]{24}$/;
+
 export interface CollectionProjectItem {
   id: string;
   title: string;
@@ -22,13 +24,41 @@ export interface CollectionDetail {
   playgrounds: CollectionProjectItem[];
 }
 
-export async function getCollectionsWithProjects(): Promise<CollectionDetail[]> {
-  const user = await currentUser();
-  if (!user?.id) return [];
+function revalidateCollectionPaths() {
+  revalidatePath("/collections");
+  revalidatePath("/dashboard");
+  revalidatePath("/projects");
+  revalidatePath("/repositories");
+}
 
+async function resolveValidUserObjectId(): Promise<string | null> {
+  const user = await currentUser();
+  if (!user) return null;
+
+  if (user.id && OBJECT_ID_REGEX.test(user.id)) {
+    return user.id;
+  }
+
+  if (user.email) {
+    const dbUser = await db.user.findUnique({
+      where: { email: user.email },
+      select: { id: true },
+    });
+    if (dbUser?.id && OBJECT_ID_REGEX.test(dbUser.id)) {
+      return dbUser.id;
+    }
+  }
+
+  return null;
+}
+
+export async function getCollectionsWithProjects(): Promise<CollectionDetail[]> {
   try {
-    const collections = await db.collection.findMany({
-      where: { userId: user.id },
+    const userId = await resolveValidUserObjectId();
+    if (!userId) return [];
+
+    return await db.collection.findMany({
+      where: { userId },
       orderBy: { updatedAt: "desc" },
       include: {
         playgrounds: {
@@ -43,8 +73,6 @@ export async function getCollectionsWithProjects(): Promise<CollectionDetail[]> 
         },
       },
     });
-
-    return collections;
   } catch (error) {
     console.error("Error fetching collections:", error);
     return [];
@@ -64,27 +92,26 @@ export async function createCollectionAction(data: {
   name: string;
   description?: string;
 }) {
-  const user = await currentUser();
-  if (!user?.id) {
-    return { success: false, error: "You must be signed in." };
-  }
-
-  const trimmedName = data.name.trim();
-  if (!trimmedName) {
-    return { success: false, error: "Collection name is required." };
-  }
-
   try {
+    const userId = await resolveValidUserObjectId();
+    if (!userId) {
+      return { success: false, error: "You must be signed in." };
+    }
+
+    const trimmedName = data.name.trim();
+    if (!trimmedName) {
+      return { success: false, error: "Collection name is required." };
+    }
+
     const created = await db.collection.create({
       data: {
         name: trimmedName,
         description: data.description?.trim() || null,
-        userId: user.id,
+        userId,
       },
     });
 
-    revalidatePath("/collections");
-    revalidatePath("/dashboard");
+    revalidateCollectionPaths();
     return { success: true, collectionId: created.id };
   } catch (error) {
     console.error("Error creating collection:", error);
@@ -96,27 +123,26 @@ export async function renameCollectionAction(
   collectionId: string,
   data: { name: string; description?: string },
 ) {
-  const user = await currentUser();
-  if (!user?.id) {
-    return { success: false, error: "You must be signed in." };
-  }
-
-  const trimmedName = data.name.trim();
-  if (!trimmedName) {
-    return { success: false, error: "Collection name cannot be empty." };
-  }
-
   try {
+    const userId = await resolveValidUserObjectId();
+    if (!userId) {
+      return { success: false, error: "You must be signed in." };
+    }
+
+    const trimmedName = data.name.trim();
+    if (!trimmedName) {
+      return { success: false, error: "Collection name cannot be empty." };
+    }
+
     await db.collection.updateMany({
-      where: { id: collectionId, userId: user.id },
+      where: { id: collectionId, userId },
       data: {
         name: trimmedName,
         description: data.description?.trim() || null,
       },
     });
 
-    revalidatePath("/collections");
-    revalidatePath("/dashboard");
+    revalidateCollectionPaths();
     return { success: true };
   } catch (error) {
     console.error("Error updating collection:", error);
@@ -128,14 +154,14 @@ export async function removeProjectFromCollectionAction(
   collectionId: string,
   playgroundId: string,
 ) {
-  const user = await currentUser();
-  if (!user?.id) {
-    return { success: false, error: "You must be signed in." };
-  }
-
   try {
+    const userId = await resolveValidUserObjectId();
+    if (!userId) {
+      return { success: false, error: "You must be signed in." };
+    }
+
     const ownerCollection = await db.collection.findFirst({
-      where: { id: collectionId, userId: user.id },
+      where: { id: collectionId, userId },
       select: { id: true },
     });
 
@@ -146,7 +172,7 @@ export async function removeProjectFromCollectionAction(
     await db.playground.updateMany({
       where: {
         id: playgroundId,
-        userId: user.id,
+        userId,
         collectionId,
       },
       data: {
@@ -154,8 +180,7 @@ export async function removeProjectFromCollectionAction(
       },
     });
 
-    revalidatePath("/collections");
-    revalidatePath("/dashboard");
+    revalidateCollectionPaths();
     return { success: true };
   } catch (error) {
     console.error("Error removing project from collection:", error);
@@ -164,18 +189,17 @@ export async function removeProjectFromCollectionAction(
 }
 
 export async function deleteCollectionAction(collectionId: string) {
-  const user = await currentUser();
-  if (!user?.id) {
-    return { success: false, error: "You must be signed in." };
-  }
-
   try {
+    const userId = await resolveValidUserObjectId();
+    if (!userId) {
+      return { success: false, error: "You must be signed in." };
+    }
+
     await db.collection.deleteMany({
-      where: { id: collectionId, userId: user.id },
+      where: { id: collectionId, userId },
     });
 
-    revalidatePath("/collections");
-    revalidatePath("/dashboard");
+    revalidateCollectionPaths();
     return { success: true };
   } catch (error) {
     console.error("Error deleting collection:", error);

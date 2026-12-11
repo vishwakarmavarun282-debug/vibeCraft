@@ -189,7 +189,7 @@ export function CollectionsView({ initialCollections }: CollectionsViewProps) {
           <Button
             type="button"
             onClick={openCreateModal}
-            className="h-9 gap-1.5 bg-[#FFD700] font-semibold text-zinc-950 hover:bg-[#FFD700]/90"
+            className="h-9 gap-1.5 bg-linear-to-r from-amber-400 via-yellow-400 to-yellow-500 hover:from-amber-500 hover:via-yellow-500 hover:to-yellow-600 text-sm text-black font-semibold shadow-lg shadow-yellow-500/20 transition-all duration-300"
           >
             <Plus className="h-4 w-4" />
             <span>New Collection</span>
