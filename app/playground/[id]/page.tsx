@@ -2,7 +2,7 @@
 
 import TemplateFileTree from "@/modules/playground/components/template-file-tree";
 import { useParams } from "next/navigation";
-
+import { AIChatSidePanel } from "@/modules/ai-chat/components/ai-chat-sidepanel";
 import { usePlayground } from "@/modules/playground/hooks/usePlayground";
 import { useFileExplorer } from "@/modules/playground/hooks/useFileExplorer";
 import {
@@ -37,10 +37,14 @@ import { useWebContainer } from "@/modules/webcontainers/hooks/useWebContainer";
 import WebContainerPreview from "@/modules/webcontainers/components/webcontainer-preview";
 import LoadingStep from "@/components/ui/loader";
 import { findFilePath } from "@/modules/playground/lib";
+import ToggleAI from "@/modules/playground/components/toggle-ai";
+import { useAISuggestions } from "@/modules/playground/hooks/useAISuggestion";
 
 const Page = () => {
   const { id } = useParams<{ id: string }>();
+  const ai = useAISuggestions();
   const [isPreviewVisible, setIsPreviewVisible] = useState(true);
+  const [isChatOpen, setIsChatOpen] = useState(false);
   const { playgroundData, templateData, isLoading, error, saveTemplateData } =
     usePlayground(id);
   const {
@@ -69,7 +73,6 @@ const Page = () => {
     error: containerError,
     instance,
     writeFileSync,
-    // @ts-ignore
   } = useWebContainer({ templateData });
 
   const lastSyncedContent = useRef<Map<string, string>>(new Map());
@@ -324,6 +327,43 @@ const Page = () => {
     }
   };
 
+  const handleInsertAICode = useCallback(
+    (
+      code: string,
+      fileName?: string,
+      _position?: { line: number; column: number },
+      options?: { closeAfterInsert?: boolean },
+    ) => {
+      if (!activeFile || !code) {
+        toast.error("Open a file in the editor first to insert code.");
+        return;
+      }
+
+      const currentActiveName = `${activeFile.filename}.${activeFile.fileExtension}`;
+      if (fileName && fileName !== currentActiveName) {
+        toast.info(
+          `Inserting into active file (${currentActiveName}) instead of ${fileName}.`,
+        );
+      }
+
+      const currentContent = activeFile.content || "";
+      const separator =
+        currentContent.length === 0
+          ? ""
+          : currentContent.endsWith("\n")
+            ? "\n"
+            : "\n\n";
+
+      const nextContent = `${currentContent}${separator}${code}`;
+      handleEditorChange(nextContent);
+      toast.success(`Inserted code into ${currentActiveName}`);
+
+      if (options?.closeAfterInsert) {
+        setIsChatOpen(false);
+      }
+    },
+    [activeFile, handleEditorChange],
+  );
   // Add event to save file by click ctrl + s
   React.useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -450,19 +490,13 @@ const Page = () => {
               </div>
 
               {/* Toggle AI */}
-              <div className="group relative inline-flex">
-                <button
-                  type="button"
-                  onClick={() => {}}
-                  disabled={!hasUnsavedChanges}
-                  className="inline-flex h-9 items-center justify-center gap-1 rounded-md bg-linear-to-r from-amber-400 via-yellow-300 to-amber-400 px-3.5 text-sm font-semibold text-zinc-950 shadow-[0_0_20px_rgba(250,204,21,0.35)] transition-all duration-300 ease-out hover:-translate-y-0.5 hover:from-yellow-300 hover:via-amber-300 hover:to-yellow-400 hover:shadow-[0_0_26px_rgba(250,204,21,0.55)] active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/80 disabled:pointer-events-none disabled:translate-y-0 disabled:opacity-65 disabled:saturate-75 disabled:shadow-none sm:px-4"
-                >
-                  <Bot className="h-5.5 w-5.5 shrink-0" />
-                </button>
-                <span className="pointer-events-none absolute -bottom-8 left-1/2 z-50 -translate-x-1/2 translate-y-1 whitespace-nowrap rounded-md border border-amber-400/35 bg-zinc-950/95 px-2 py-1 text-[11px] font-medium text-amber-300 opacity-0 shadow-lg transition-all duration-200 ease-out group-hover:translate-y-0 group-hover:opacity-100">
-                  Toggle AI for assistance
-                </span>
-              </div>
+              <ToggleAI
+                isEnabled={ai.isEnabled}
+                onToggle={ai.toggleEnabled}
+                suggestionLoading={ai.isLoading}
+                activeFeature="Code completion"
+                onOpenChat={() => setIsChatOpen(true)}
+              />
 
               {/* Settings */}
               <DropdownMenu>
@@ -559,6 +593,14 @@ const Page = () => {
                         activeFile={activeFile}
                         content={activeFile?.content || ""}
                         onContentChange={handleEditorChange}
+                        aiSuggestion={{
+                          suggestion: ai.suggestion,
+                          isLoading: ai.isLoading,
+                          position: ai.position,
+                          isEnabled: ai.isEnabled,
+                          fetchSuggestion: ai.fetchSuggestion,
+                          clearSuggestion: ai.clearSuggestion,
+                        }}
                       />
                     </ResizablePanel>
 
@@ -603,6 +645,19 @@ const Page = () => {
           </main>
         </SidebarInset>
       </div>
+      <AIChatSidePanel
+        isOpen={isChatOpen}
+        onClose={() => setIsChatOpen(false)}
+        activeFileName={
+          activeFile
+            ? `${activeFile.filename}.${activeFile.fileExtension}`
+            : undefined
+        }
+        activeFileContent={activeFile?.content}
+        activeFileLanguage={activeFile?.fileExtension}
+        onInsertCode={handleInsertAICode}
+        theme={isPreviewVisible ? "dark" : "light"}
+      />
     </TooltipProvider>
   );
 };

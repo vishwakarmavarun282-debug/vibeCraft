@@ -3,15 +3,18 @@ export interface TemplateFile {
   fileExtension: string;
   content: string;
 }
-export interface PlaygroundData {
-  id: string;
-  name?: string;
-  [key: string]: any;
-}
+
+export type TemplateItem = TemplateFile | TemplateFolder;
 
 export interface TemplateFolder {
   folderName: string;
-  items: (TemplateFile | TemplateFolder)[];
+  items: TemplateItem[];
+}
+
+export interface PlaygroundData {
+  id: string;
+  name?: string;
+  [key: string]: unknown;
 }
 
 export interface LoadingStepProps {

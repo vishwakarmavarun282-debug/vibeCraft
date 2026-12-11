@@ -1,13 +1,14 @@
+"use client";
+
 import { useState, useCallback, useEffect } from "react";
 import { toast } from "sonner";
 import { TemplateFolder } from "../lib/path-to-json";
-import PlaygroundLayout from "@/app/playground/[id]/layout";
-import { getPlaygroundById , SaveUpdatedCode } from "../actions";
+import { getPlaygroundById, SaveUpdatedCode } from "../actions";
 
 interface PlaygroundData {
   id: string;
   title?: string;
-  [key: string]: any;
+  [key: string]: unknown;
 }
 
 interface UsePlaygroundReturn {
@@ -19,27 +20,91 @@ interface UsePlaygroundReturn {
   saveTemplateData: (data: TemplateFolder) => Promise<void>;
 }
 
+function normalizeTemplateFolder(
+  raw: unknown,
+  fallbackName = "Root",
+): TemplateFolder | null {
+  let parsed: unknown = raw;
+
+  if (typeof parsed === "string") {
+    try {
+      parsed = JSON.parse(parsed);
+    } catch {
+      return null;
+    }
+  }
+
+  if (!parsed || typeof parsed !== "object") {
+    return null;
+  }
+
+  if (
+    "folderName" in parsed &&
+    typeof (parsed as { folderName?: unknown }).folderName === "string" &&
+    Array.isArray((parsed as { items?: unknown }).items)
+  ) {
+    return parsed as TemplateFolder;
+  }
+
+  if (Array.isArray(parsed)) {
+    return {
+      folderName: fallbackName,
+      items: parsed,
+    };
+  }
+
+  if (
+    "items" in parsed &&
+    Array.isArray((parsed as { items?: unknown }).items)
+  ) {
+    return {
+      folderName: fallbackName,
+      items: (parsed as { items: TemplateFolder["items"] }).items,
+    };
+  }
+
+  return null;
+}
+
 export const usePlayground = (id: string): UsePlaygroundReturn => {
-  const [playgroundData, setPlaygroundData] = useState<PlaygroundData | null>(null);
-  const [templateData, setTemplateData] = useState<TemplateFolder | null>(null);
+  const [playgroundData, setPlaygroundData] = useState<PlaygroundData | null>(
+    null,
+  );
+  const [templateData, setTemplateData] = useState<TemplateFolder | null>(
+    null,
+  );
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const loadPlayground = useCallback(async () => {
     if (!id) return;
+
     try {
       setIsLoading(true);
       setError(null);
+
       const data = await getPlaygroundById(id);
 
-      // @ts-ignore
-      setPlaygroundData(data);
+      if (data && typeof data === "object" && "id" in data) {
+        setPlaygroundData(data as PlaygroundData);
+      } else if (data && typeof data === "object") {
+        setPlaygroundData({ ...(data as Record<string, unknown>), id });
+      }
 
-      const rawContent = data?.templateFiles?.[0]?.content;
+      const templateFiles =
+        data && typeof data === "object" && "templateFiles" in data
+          ? (data.templateFiles as Array<{ content?: unknown }> | undefined)
+          : undefined;
+      const rawContent = templateFiles?.[0]?.content;
+      const savedFolder = normalizeTemplateFolder(
+        rawContent,
+        typeof (data as { title?: unknown })?.title === "string"
+          ? ((data as { title: string }).title)
+          : "Root",
+      );
 
-      if (typeof rawContent === "string") {
-        const parsedContent = JSON.parse(rawContent);
-        setTemplateData(parsedContent);
+      if (savedFolder && savedFolder.items.length > 0) {
+        setTemplateData(savedFolder);
         toast.success("Playground loaded successfully");
         return;
       }
@@ -62,37 +127,40 @@ export const usePlayground = (id: string): UsePlaygroundReturn => {
         );
       }
       toast.success("Template loaded successfully");
-    } catch (error) {
-      console.error("Error loading playground", error);
+    } catch (err) {
+      console.error("Error loading playground", err);
       setError("Failed to load playground data");
       toast.error("Failed to load playground data");
     } finally {
-        setIsLoading(false);
+      setIsLoading(false);
     }
   }, [id]);
 
-const saveTemplateData = useCallback(async(data:TemplateFolder)=> {
-try {
-    await SaveUpdatedCode(id , data)
-    setTemplateData(data);
-    toast.success("Changes saved successfully");
-} catch (error) {
-    console.error("Error saving template data:", error);
-    toast.error("Failed to save changes");
-    throw error
-}
-},[])
+  const saveTemplateData = useCallback(
+    async (data: TemplateFolder) => {
+      try {
+        await SaveUpdatedCode(id, data);
+        setTemplateData(data);
+        toast.success("Changes saved successfully");
+      } catch (err) {
+        console.error("Error saving template data:", err);
+        toast.error("Failed to save changes");
+        throw err;
+      }
+    },
+    [id],
+  );
 
   useEffect(() => {
-    loadPlayground()
+    void loadPlayground();
   }, [loadPlayground]);
 
-  return{
+  return {
     playgroundData,
     templateData,
     isLoading,
     error,
     loadPlayground,
-    saveTemplateData
-  }
+    saveTemplateData,
+  };
 };

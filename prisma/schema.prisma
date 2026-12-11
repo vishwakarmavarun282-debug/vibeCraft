@@ -20,12 +20,11 @@ model User {
   emailVerified DateTime? // <-- Added this to fix Google login
   image         String?
   role          UserRole  @default(USER)
-  
+  collections Collection[]
   myPlayground Playground[]
-  staredPlayground StarMark[]
 
-  accounts      Account[]
-  sessions      Session[] // <-- Added relation for sessions
+  accounts Account[]
+  sessions Session[] // <-- Added relation for sessions
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -82,22 +81,11 @@ model Playground {
   templateFiles TemplateFile[]
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
-  Starmark      StarMark[]
-  userId        String
+  userId        String         @db.ObjectId
   user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  collectionId  String?        @db.ObjectId
+  collection    Collection?    @relation(fields: [collectionId], references: [id], onDelete: SetNull)
 }
-
- model StarMark {
-  id           String     @id @default(cuid()) @map("_id")
-  userId       String
-  playgroundId String
-  isMarked     Boolean
-  createdAt    DateTime   @default(now())
-  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
-  playground   Playground @relation(fields: [playgroundId], references: [id], onDelete: Cascade)
-
-  @@unique([userId, playgroundId])
-} 
 
 model TemplateFile {
   id           String     @id @default(cuid()) @map("_id")
@@ -106,4 +94,15 @@ model TemplateFile {
   updatedAt    DateTime   @updatedAt
   playgroundId String     @unique
   playground   Playground @relation(fields: [playgroundId], references: [id], onDelete: Cascade)
+}
+
+model Collection {
+  id          String       @id @default(auto()) @map("_id") @db.ObjectId
+  name        String
+  description String?
+  userId      String
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  playgrounds Playground[]
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
 }

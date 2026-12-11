@@ -1,3 +1,5 @@
+"use client";
+
 import React, { useState } from "react";
 import {
   ChevronRight,
@@ -41,21 +43,22 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { cn } from "@/lib/utils";
 
-interface TemplateFile {
+export interface TemplateFile {
   filename: string;
   fileExtension: string;
   content: string;
 }
 
-interface TemplateFolder {
+export interface TemplateFolder {
   folderName: string;
   items: (TemplateFile | TemplateFolder)[];
 }
 
-type TemplateItem = TemplateFile | TemplateFolder;
+export type TemplateItem = TemplateFile | TemplateFolder;
 
-interface TemplateNodeProps {
+export interface TemplateNodeProps {
   item: TemplateItem;
   onFileSelect?: (file: TemplateFile) => void;
   selectedFile?: TemplateFile;
@@ -78,7 +81,20 @@ interface TemplateNodeProps {
   ) => void;
 }
 
-const TemplateNode = ({
+function formatFileName(file: TemplateFile): string {
+  return file.fileExtension
+    ? `${file.filename}.${file.fileExtension}`
+    : file.filename;
+}
+
+function getChildKey(item: TemplateItem, parentPath: string, index: number): string {
+  if ("folderName" in item) {
+    return `${parentPath}/folder:${item.folderName}:${index}`;
+  }
+  return `${parentPath}/file:${formatFileName(item)}:${index}`;
+}
+
+export const TemplateNode: React.FC<TemplateNodeProps> = ({
   item,
   onFileSelect,
   selectedFile,
@@ -90,14 +106,14 @@ const TemplateNode = ({
   onDeleteFolder,
   onRenameFile,
   onRenameFolder,
-}: TemplateNodeProps) => {
-  const isValidItem = item && typeof item === "object";
+}) => {
+  const isValidItem = Boolean(item) && typeof item === "object";
   const isFolder = isValidItem && "folderName" in item;
+
   const [isNewFileDialogOpen, setIsNewFileDialogOpen] = useState(false);
   const [isNewFolderDialogOpen, setIsNewFolderDialogOpen] = useState(false);
   const [isRenameDialogOpen, setIsRenameDialogOpen] = useState(false);
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
-
   const [isOpen, setIsOpen] = useState(level < 2);
 
   if (!isValidItem) return null;
@@ -105,18 +121,12 @@ const TemplateNode = ({
   // --- RENDER FILE NODE ---
   if (!isFolder) {
     const file = item as TemplateFile;
-    const fileName = `${file.filename}.${file.fileExtension}`;
-    const isSelected =
-      selectedFile?.filename === file.filename &&
-      selectedFile?.fileExtension === file.fileExtension;
-
-    const handleRename = () => {
-      setIsRenameDialogOpen(true);
-    };
-
-    const handleDelete = () => {
-      setIsDeleteDialogOpen(true);
-    };
+    const fileName = formatFileName(file);
+    const isSelected = Boolean(
+      selectedFile &&
+        selectedFile.filename === file.filename &&
+        selectedFile.fileExtension === file.fileExtension,
+    );
 
     const confirmDelete = () => {
       onDeleteFile?.(file, path);
@@ -132,33 +142,44 @@ const TemplateNode = ({
       <>
         <SidebarMenuItem>
           <div
-            className={`group flex cursor-pointer items-center justify-between rounded-md px-2 py-1 transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground ${
-              isSelected
-                ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
-                : ""
-            }`}
-            onClick={() => onFileSelect?.(file)}
+            className={cn(
+              "group flex items-center justify-between gap-1 rounded-md px-2 py-1 transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+              isSelected &&
+                "bg-sidebar-accent font-medium text-sidebar-accent-foreground",
+            )}
           >
-            <div className="flex flex-1 items-center gap-2 overflow-hidden">
+            <button
+              type="button"
+              onClick={() => onFileSelect?.(file)}
+              title={fileName}
+              className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left outline-none"
+            >
               <File className="h-4 w-4 shrink-0 text-muted-foreground" />
               <span className="truncate text-sm">{fileName}</span>
-            </div>
+            </button>
 
             <DropdownMenu>
               <DropdownMenuTrigger
-                className="inline-flex h-6 w-6 items-center justify-center rounded-md text-sm font-medium opacity-0 transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring group-hover:opacity-100"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <MoreHorizontal className="h-3 w-3" />
-              </DropdownMenuTrigger>
+                render={
+                  <button
+                    type="button"
+                    aria-label={`Actions for ${fileName}`}
+                    onClick={(e) => e.stopPropagation()}
+                    className="inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-sm font-medium opacity-0 transition-opacity hover:bg-accent hover:text-accent-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring group-hover:opacity-100 data-popup-open:opacity-100"
+                  >
+                    <MoreHorizontal className="h-3.5 w-3.5" />
+                  </button>
+                }
+              />
 
               <DropdownMenuContent
                 align="end"
-                className="w-36 rounded-xl p-1.5 shadow-lg"
+                sideOffset={6}
+                className="w-40 rounded-xl border border-border bg-popover p-1.5 shadow-lg"
               >
                 <DropdownMenuItem
-                  onClick={handleRename}
-                  className="cursor-pointer gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium"
+                  onClick={() => setIsRenameDialogOpen(true)}
+                  className="cursor-pointer gap-2 rounded-lg px-2.5 py-2 text-xs font-medium"
                 >
                   <Edit3 className="h-3.5 w-3.5 text-muted-foreground" />
                   <span>Rename</span>
@@ -167,8 +188,8 @@ const TemplateNode = ({
                 <DropdownMenuSeparator className="my-1" />
 
                 <DropdownMenuItem
-                  onClick={handleDelete}
-                  className="cursor-pointer gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-destructive focus:text-destructive"
+                  onClick={() => setIsDeleteDialogOpen(true)}
+                  className="cursor-pointer gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-destructive focus:text-destructive"
                 >
                   <Trash2 className="h-3.5 w-3.5 text-destructive" />
                   <span>Delete</span>
@@ -190,19 +211,23 @@ const TemplateNode = ({
           open={isDeleteDialogOpen}
           onOpenChange={setIsDeleteDialogOpen}
         >
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>Delete File</AlertDialogTitle>
-              <AlertDialogDescription>
-                Are you sure you want to delete "{fileName}"? This action
-                cannot be undone.
+          <AlertDialogContent className="max-w-md gap-4 p-5 sm:rounded-xl">
+            <AlertDialogHeader className="space-y-1 text-left">
+              <AlertDialogTitle className="text-base font-semibold">
+                Delete File
+              </AlertDialogTitle>
+              <AlertDialogDescription className="text-xs text-muted-foreground">
+                Are you sure you want to delete &ldquo;{fileName}&rdquo;? This
+                action cannot be undone.
               </AlertDialogDescription>
             </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogFooter className="gap-2 sm:gap-2">
+              <AlertDialogCancel className="h-9 px-4 text-xs font-medium">
+                Cancel
+              </AlertDialogCancel>
               <AlertDialogAction
                 onClick={confirmDelete}
-                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                className="h-9 bg-destructive px-4 text-xs font-medium text-destructive-foreground hover:bg-destructive/90"
               >
                 Delete
               </AlertDialogAction>
@@ -218,22 +243,6 @@ const TemplateNode = ({
   const folderName = folder.folderName;
   const currentPath = path ? `${path}/${folderName}` : folderName;
 
-  const handleAddFile = () => {
-    setIsNewFileDialogOpen(true);
-  };
-
-  const handleAddFolder = () => {
-    setIsNewFolderDialogOpen(true);
-  };
-
-  const handleRename = () => {
-    setIsRenameDialogOpen(true);
-  };
-
-  const handleDelete = () => {
-    setIsDeleteDialogOpen(true);
-  };
-
   const confirmDelete = () => {
     onDeleteFolder?.(folder, path);
     setIsDeleteDialogOpen(false);
@@ -241,23 +250,14 @@ const TemplateNode = ({
 
   const handleCreateFile = (filename: string, extension: string) => {
     if (onAddFile) {
-      const newFile: TemplateFile = {
-        filename,
-        fileExtension: extension,
-        content: "",
-      };
-      onAddFile(newFile, currentPath);
+      onAddFile({ filename, fileExtension: extension, content: "" }, currentPath);
     }
     setIsNewFileDialogOpen(false);
   };
 
   const handleCreateFolder = (newFolderName: string) => {
     if (onAddFolder) {
-      const newFolder: TemplateFolder = {
-        folderName: newFolderName,
-        items: [],
-      };
-      onAddFolder(newFolder, currentPath);
+      onAddFolder({ folderName: newFolderName, items: [] }, currentPath);
     }
     setIsNewFolderDialogOpen(false);
   };
@@ -272,52 +272,72 @@ const TemplateNode = ({
       <Collapsible
         open={isOpen}
         onOpenChange={setIsOpen}
-        className="group/collapsible"
+        className="group/collapsible w-full"
       >
-        <div className="group flex items-center justify-between rounded-md transition-colors hover:bg-sidebar-accent/50">
-          <CollapsibleTrigger className="flex flex-1 items-center gap-2 overflow-hidden rounded-md p-2 text-left text-sm font-medium text-sidebar-foreground outline-none ring-sidebar-ring transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2">
-            <ChevronRight className="h-4 w-4 shrink-0 transition-transform duration-200 group-data-[state=open]/collapsible:rotate-90" />
-            <Folder className="h-4 w-4 shrink-0 text-muted-foreground" />
-            <span className="truncate">{folderName}</span>
-          </CollapsibleTrigger>
+        <div className="group flex items-center justify-between gap-1 rounded-md pr-1 transition-colors hover:bg-sidebar-accent/50">
+          <CollapsibleTrigger
+            render={
+              <button
+                type="button"
+                title={folderName}
+                className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md p-2 text-left text-sm font-medium text-sidebar-foreground outline-none ring-sidebar-ring transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2"
+              >
+                <ChevronRight
+                  className={cn(
+                    "h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200",
+                    isOpen && "rotate-90",
+                  )}
+                />
+                <Folder className="h-4 w-4 shrink-0 text-amber-300/80" />
+                <span className="truncate">{folderName}</span>
+              </button>
+            }
+          />
 
           <DropdownMenu>
             <DropdownMenuTrigger
-              className="mr-2 inline-flex h-6 w-6 items-center justify-center rounded-md text-sm font-medium opacity-0 transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring group-hover:opacity-100"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <MoreHorizontal className="h-3 w-3" />
-            </DropdownMenuTrigger>
+              render={
+                <button
+                  type="button"
+                  aria-label={`Actions for folder ${folderName}`}
+                  onClick={(e) => e.stopPropagation()}
+                  className="inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-sm font-medium opacity-0 transition-opacity hover:bg-accent hover:text-accent-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring group-hover:opacity-100 data-popup-open:opacity-100"
+                >
+                  <MoreHorizontal className="h-3.5 w-3.5" />
+                </button>
+              }
+            />
 
             <DropdownMenuContent
               align="end"
-              className="w-40 rounded-xl p-1.5 shadow-lg"
+              sideOffset={6}
+              className="w-44 rounded-xl border border-border bg-popover p-1.5 shadow-lg"
             >
               <DropdownMenuItem
-                onClick={handleAddFile}
-                className="cursor-pointer gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium"
+                onClick={() => setIsNewFileDialogOpen(true)}
+                className="cursor-pointer gap-2 rounded-lg px-2.5 py-2 text-xs font-medium"
               >
                 <FilePlus className="h-3.5 w-3.5 text-muted-foreground" />
                 <span>New File</span>
               </DropdownMenuItem>
               <DropdownMenuItem
-                onClick={handleAddFolder}
-                className="cursor-pointer gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium"
+                onClick={() => setIsNewFolderDialogOpen(true)}
+                className="cursor-pointer gap-2 rounded-lg px-2.5 py-2 text-xs font-medium"
               >
                 <FolderPlus className="h-3.5 w-3.5 text-muted-foreground" />
                 <span>New Folder</span>
               </DropdownMenuItem>
               <DropdownMenuSeparator className="my-1" />
               <DropdownMenuItem
-                onClick={handleRename}
-                className="cursor-pointer gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium"
+                onClick={() => setIsRenameDialogOpen(true)}
+                className="cursor-pointer gap-2 rounded-lg px-2.5 py-2 text-xs font-medium"
               >
                 <Edit3 className="h-3.5 w-3.5 text-muted-foreground" />
                 <span>Rename</span>
               </DropdownMenuItem>
               <DropdownMenuItem
-                onClick={handleDelete}
-                className="cursor-pointer gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-destructive focus:text-destructive"
+                onClick={() => setIsDeleteDialogOpen(true)}
+                className="cursor-pointer gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-destructive focus:text-destructive"
               >
                 <Trash2 className="h-3.5 w-3.5 text-destructive" />
                 <span>Delete Folder</span>
@@ -328,23 +348,22 @@ const TemplateNode = ({
 
         <CollapsibleContent className="space-y-1 pl-4 pt-1">
           <SidebarMenuSub className="m-0 space-y-1 border-l border-sidebar-border pl-2">
-            {folder.items &&
-              folder.items.map((child, index) => (
-                <TemplateNode
-                  key={index}
-                  item={child}
-                  onFileSelect={onFileSelect}
-                  selectedFile={selectedFile}
-                  level={level + 1}
-                  path={currentPath}
-                  onAddFile={onAddFile}
-                  onAddFolder={onAddFolder}
-                  onDeleteFile={onDeleteFile}
-                  onDeleteFolder={onDeleteFolder}
-                  onRenameFile={onRenameFile}
-                  onRenameFolder={onRenameFolder}
-                />
-              ))}
+            {folder.items?.map((child, index) => (
+              <TemplateNode
+                key={getChildKey(child, currentPath, index)}
+                item={child}
+                onFileSelect={onFileSelect}
+                selectedFile={selectedFile}
+                level={level + 1}
+                path={currentPath}
+                onAddFile={onAddFile}
+                onAddFolder={onAddFolder}
+                onDeleteFile={onDeleteFile}
+                onDeleteFolder={onDeleteFolder}
+                onRenameFile={onRenameFile}
+                onRenameFolder={onRenameFolder}
+              />
+            ))}
           </SidebarMenuSub>
         </CollapsibleContent>
       </Collapsible>
@@ -372,19 +391,23 @@ const TemplateNode = ({
         open={isDeleteDialogOpen}
         onOpenChange={setIsDeleteDialogOpen}
       >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete Folder</AlertDialogTitle>
-            <AlertDialogDescription>
-              Are you sure you want to delete "{folderName}" and all of its
-              contents? This action cannot be undone.
+        <AlertDialogContent className="max-w-md gap-4 p-5 sm:rounded-xl">
+          <AlertDialogHeader className="space-y-1 text-left">
+            <AlertDialogTitle className="text-base font-semibold">
+              Delete Folder
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-xs text-muted-foreground">
+              Are you sure you want to delete &ldquo;{folderName}&rdquo; and all
+              of its contents? This action cannot be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogFooter className="gap-2 sm:gap-2">
+            <AlertDialogCancel className="h-9 px-4 text-xs font-medium">
+              Cancel
+            </AlertDialogCancel>
             <AlertDialogAction
               onClick={confirmDelete}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              className="h-9 bg-destructive px-4 text-xs font-medium text-destructive-foreground hover:bg-destructive/90"
             >
               Delete
             </AlertDialogAction>

@@ -7,20 +7,19 @@ import path from "path";
 import fs from "fs/promises";
 import { NextRequest } from "next/server";
 import { templatePaths } from "@/lib/template/template";
-import { error } from "console";
 
 function validateJsonStructure(data: unknown): boolean {
   try {
     JSON.parse(JSON.stringify(data));
     return true;
-  } catch (error) {
-    console.error("Invalid JSON structure:", error);
+  } catch (err) {
+    console.error("Invalid JSON structure:", err);
     return false;
   }
 }
 
 export async function GET(
-  request: NextRequest,
+  _request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
   const { id } = await params;
@@ -45,10 +44,10 @@ export async function GET(
     return Response.json({ error: "Invalid template" }, { status: 404 });
   }
 
-  try {
-    const inputPath = path.join(process.cwd(), templatePath);
-    const outputFile = path.join(process.cwd(), `output/${templateKey}.json`);
+  const inputPath = path.join(process.cwd(), templatePath);
+  const outputFile = path.join(process.cwd(), `output/${templateKey}.json`);
 
+  try {
     await saveTemplateStructureToJson(inputPath, outputFile);
     const result = await readTemplateStructureFromJson(outputFile);
 
@@ -59,16 +58,17 @@ export async function GET(
       );
     }
 
-    await fs.unlink(outputFile);
     return Response.json(
       { success: true, templateJson: result },
       { status: 200 },
     );
-  } catch (error) {
-    console.error("Error generating template JSON:", error);
+  } catch (err) {
+    console.error("Error generating template JSON:", err);
     return Response.json(
       { error: "Failed to generate template" },
-      { status: 200 },
+      { status: 500 },
     );
+  } finally {
+    await fs.unlink(outputFile).catch(() => {});
   }
 }

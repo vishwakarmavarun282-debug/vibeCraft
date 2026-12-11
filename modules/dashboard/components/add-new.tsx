@@ -49,14 +49,14 @@ const handleSubmit = async(data:{
             size={"icon"}
           >
             <Plus
-              size={24}
+              size={60}
               className="transition-transform duration-300 group-hover:rotate-90 text-yellow-500"
             />
           </Button>
           <div className="flex flex-col min-w-0">
-            <h1 className="text-xl font-bold text-[#FFD700] truncate">Add New</h1>
+            <h1 className="text-xl font-bold text-[#FFD700] truncate">New Project</h1>
             <p className="text-sm text-muted-foreground truncate">
-              Create a new playground
+              From one of the VibeCraft's starter templates
             </p>
           </div>
         </div>

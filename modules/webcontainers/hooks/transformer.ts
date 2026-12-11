@@ -1,10 +1,8 @@
-interface TemplateItem {
-  filename: string;
-  fileExtension: string;
-  content: string;
-  folderName?: string;
-  items?: TemplateItem[];
-}
+import type {
+  TemplateFile,
+  TemplateFolder,
+  TemplateItem,
+} from "@/modules/playground/lib/path-to-json";
 
 interface WebContainerFile {
   file: {
@@ -18,42 +16,54 @@ interface WebContainerDirectory {
   };
 }
 
-type WebContainerFileSystem = Record<string, WebContainerFile | WebContainerDirectory>;
+export type WebContainerFileSystem = Record<
+  string,
+  WebContainerFile | WebContainerDirectory
+>;
 
-export function transformToWebContainerFormat(template: { folderName: string; items: TemplateItem[] }): WebContainerFileSystem {
-  function processItem(item: TemplateItem): WebContainerFile | WebContainerDirectory {
-    if (item.folderName && item.items) {
-      // This is a directory
+function getItemKey(item: TemplateItem): string {
+  if ("folderName" in item) {
+    return item.folderName;
+  }
+  return item.fileExtension
+    ? `${item.filename}.${item.fileExtension}`
+    : item.filename;
+}
+
+export function transformToWebContainerFormat(
+  template: TemplateFolder,
+): WebContainerFileSystem {
+  function processFile(file: TemplateFile): WebContainerFile {
+    return {
+      file: {
+        contents: file.content,
+      },
+    };
+  }
+
+  function processItem(
+    item: TemplateItem,
+  ): WebContainerFile | WebContainerDirectory {
+    if ("folderName" in item) {
       const directoryContents: WebContainerFileSystem = {};
-      
-      item.items.forEach(subItem => {
-        const key = subItem.fileExtension 
-          ? `${subItem.filename}.${subItem.fileExtension}`
-          : subItem.folderName!;
-        directoryContents[key] = processItem(subItem);
-      });
+
+      for (const subItem of item.items) {
+        directoryContents[getItemKey(subItem)] = processItem(subItem);
+      }
 
       return {
-        directory: directoryContents
-      };
-    } else {
-      // This is a file
-      return {
-        file: {
-          contents: item.content
-        }
+        directory: directoryContents,
       };
     }
+
+    return processFile(item);
   }
 
   const result: WebContainerFileSystem = {};
-  
-  template.items.forEach(item => {
-    const key = item.fileExtension 
-      ? `${item.filename}.${item.fileExtension}`
-      : item.folderName!;
-    result[key] = processItem(item);
-  });
+
+  for (const item of template.items) {
+    result[getItemKey(item)] = processItem(item);
+  }
 
   return result;
 }

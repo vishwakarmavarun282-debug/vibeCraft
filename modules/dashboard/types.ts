@@ -17,5 +17,5 @@ export interface Project {
     updateAt: Date
     userId: string
     user: string
-    Starmark: { isMarked: boolean[]}
+    
 }

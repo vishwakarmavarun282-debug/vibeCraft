@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import { Progress } from "@/components/ui/progress";
 import { Button } from "@/components/ui/button";
-import { WebContainer } from "@webcontainer/api";
+import { WebContainer, type WebContainerProcess } from "@webcontainer/api";
 import TerminalComponent, { type TerminalRef } from "./terminal";
 
 interface WebContainerPreviewProps {
@@ -27,7 +27,7 @@ interface WebContainerPreviewProps {
   isLoading: boolean;
   error: string | null;
   instance: WebContainer | null;
-  writeFileSync: (path: string, content: string) => Promise<void>;
+  writeFileSync?: (path: string, content: string) => Promise<void>;
   forceResetup?: boolean;
 }
 
@@ -45,10 +45,9 @@ const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
   instance,
   isLoading,
   serverUrl,
-  writeFileSync,
   forceResetup = false,
 }) => {
-  const [previewUrl, setPreviewUrl] = useState<string>(serverUrl || "");
+  const [readyUrl, setReadyUrl] = useState<string>("");
   const [currentStep, setCurrentStep] = useState<number>(0);
   const totalSteps = 4;
   const [setupError, setSetupError] = useState<string | null>(null);
@@ -57,18 +56,15 @@ const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
 
   const terminalRef = useRef<TerminalRef | null>(null);
   const hasSetupStartedRef = useRef<boolean>(false);
-  const serverProcessRef = useRef<any>(null);
+  const serverProcessRef = useRef<WebContainerProcess | null>(null);
   const serverReadyListenerAttachedRef = useRef<boolean>(false);
+  const prevForceResetupRef = useRef<boolean>(forceResetup);
+
+  const previewUrl = readyUrl || serverUrl || "";
 
   const writeLog = useCallback((msg: string) => {
     terminalRef.current?.writeToTerminal(msg);
   }, []);
-
-  useEffect(() => {
-    if (serverUrl) {
-      setPreviewUrl(serverUrl);
-    }
-  }, [serverUrl]);
 
   const runSetup = useCallback(async () => {
     if (!instance || !templateData) return;
@@ -83,7 +79,7 @@ const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
         serverReadyListenerAttachedRef.current = true;
         instance.on("server-ready", (_port: number, url: string) => {
           serverReadyFired = true;
-          setPreviewUrl(url);
+          setReadyUrl(url);
           setCurrentStep(4);
           setIsSetupComplete(true);
           writeLog(`\r\n🌐 Server ready at ${url}\r\n`);
@@ -110,44 +106,45 @@ const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
         const scriptName = pickStartScript(parsedScripts);
         if (!scriptName) {
           throw new Error(
-            'No "dev", "start", or "serve" script found in package.json.'
+            'No "dev", "start", or "serve" script found in package.json.',
           );
         }
 
         writeLog(
-          `⚡ Reusing mounted project and node_modules (npm run ${scriptName})...\r\n`
+          `⚡ Reusing mounted project and node_modules (npm run ${scriptName})...\r\n`,
         );
         setCurrentStep(4);
 
         const proc = await instance.spawn("npm", ["run", scriptName]);
         serverProcessRef.current = proc;
 
-        proc.output.pipeTo(
+        void proc.output.pipeTo(
           new WritableStream({
             write(data) {
               writeLog(data);
             },
-          })
+          }),
         );
 
         const exitCode = await proc.exit;
         if (!serverReadyFired && exitCode !== 0) {
-          throw new Error(`"npm run ${scriptName}" exited with code ${exitCode}`);
+          throw new Error(
+            `"npm run ${scriptName}" exited with code ${exitCode}`,
+          );
         }
         return;
       }
 
       // Step 1: Transform template data
       setCurrentStep(1);
-      writeLog("🔄 Transforming template data...\r\n");
-      // @ts-ignore
+      writeLog("🔄   Transforming template data...\r\n");
       const files = transformToWebContainerFormat(templateData);
 
       // Step 2: Mount files
       setCurrentStep(2);
-      writeLog("📁 Mounting files to WebContainer...\r\n");
+      writeLog("📁   Mounting files to WebContainer...\r\n");
       await instance.mount(files);
-      writeLog("✅ Files mounted\r\n");
+      writeLog("✅   Files mounted\r\n");
 
       // Read scripts from mounted package.json
       const mountedPkgRaw = await instance.fs.readFile("package.json", "utf8");
@@ -157,13 +154,13 @@ const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
       const scriptName = pickStartScript(mountedScripts);
       if (!scriptName) {
         throw new Error(
-          'No "dev", "start", or "serve" script found in package.json.'
+          'No "dev", "start", or "serve" script found in package.json.',
         );
       }
 
       // Step 3: Install dependencies
       setCurrentStep(3);
-      writeLog("📦 Installing dependencies...\r\n");
+      writeLog("📦   Installing dependencies...\r\n");
 
       const installProc = await instance.spawn("npm", [
         "install",
@@ -172,12 +169,12 @@ const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
         "--no-fund",
       ]);
 
-      installProc.output.pipeTo(
+      void installProc.output.pipeTo(
         new WritableStream({
           write(data) {
             writeLog(data);
           },
-        })
+        }),
       );
 
       const installExitCode = await installProc.exit;
@@ -185,26 +182,28 @@ const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
         throw new Error(`npm install exited with code ${installExitCode}`);
       }
 
-      writeLog("✅ Dependencies installed\r\n");
+      writeLog("✅   Dependencies installed\r\n");
 
-      // Step 4: Start server using detected script ("start" for CRA)
+      // Step 4: Start server using detected script
       setCurrentStep(4);
       writeLog(`🚀 Starting server via "npm run ${scriptName}"...\r\n`);
 
       const startProc = await instance.spawn("npm", ["run", scriptName]);
       serverProcessRef.current = startProc;
 
-      startProc.output.pipeTo(
+      void startProc.output.pipeTo(
         new WritableStream({
           write(data) {
             writeLog(data);
           },
-        })
+        }),
       );
 
       const startExitCode = await startProc.exit;
       if (!serverReadyFired && startExitCode !== 0) {
-        throw new Error(`"npm run ${scriptName}" exited with code ${startExitCode}`);
+        throw new Error(
+          `"npm run ${scriptName}" exited with code ${startExitCode}`,
+        );
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -215,10 +214,13 @@ const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
   }, [instance, templateData, writeLog]);
 
   useEffect(() => {
-    if (forceResetup) {
+    const justRequestedResetup = forceResetup && !prevForceResetupRef.current;
+    prevForceResetupRef.current = forceResetup;
+
+    if (justRequestedResetup) {
       hasSetupStartedRef.current = false;
       setIsSetupComplete(false);
-      setPreviewUrl("");
+      setReadyUrl("");
       setCurrentStep(0);
       setSetupError(null);
     }
@@ -227,7 +229,7 @@ const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
   useEffect(() => {
     if (!instance || !templateData || hasSetupStartedRef.current) return;
     hasSetupStartedRef.current = true;
-    runSetup();
+    void runSetup();
   }, [instance, templateData, runSetup]);
 
   const handleRestart = () => {
@@ -240,11 +242,11 @@ const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
       serverProcessRef.current = null;
     }
     hasSetupStartedRef.current = false;
-    setPreviewUrl("");
+    setReadyUrl("");
     setCurrentStep(0);
     setSetupError(null);
     setIsSetupComplete(false);
-    runSetup();
+    void runSetup();
   };
 
   if (isLoading) {
@@ -270,7 +272,12 @@ const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
             <h3 className="font-semibold">Preview Error</h3>
           </div>
           <p className="text-xs leading-relaxed">{error || setupError}</p>
-          <Button size="sm" variant="outline" onClick={handleRestart}>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={handleRestart}
+          >
             <RefreshCw className="mr-2 h-3.5 w-3.5" />
             Retry Setup
           </Button>
@@ -309,7 +316,8 @@ const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
                   <div className="space-y-3">
                     {steps.map((step) => {
                       const done = step.id < currentStep || isSetupComplete;
-                      const active = step.id === currentStep && !isSetupComplete;
+                      const active =
+                        step.id === currentStep && !isSetupComplete;
                       return (
                         <div key={step.id} className="flex items-center gap-3">
                           {done ? (
@@ -324,8 +332,8 @@ const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
                               done
                                 ? "text-emerald-400"
                                 : active
-                                ? "text-amber-300"
-                                : "text-muted-foreground"
+                                  ? "text-amber-300"
+                                  : "text-muted-foreground"
                             }`}
                           >
                             {step.label}
