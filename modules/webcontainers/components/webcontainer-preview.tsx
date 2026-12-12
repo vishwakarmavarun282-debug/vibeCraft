@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useEffect, useState, useRef, useCallback } from "react";
+import React, { useEffect, useState, useRef, useCallback, useMemo } from "react";
 import type { TemplateFolder } from "@/modules/playground/lib/path-to-json";
 import { transformToWebContainerFormat } from "../hooks/transformer";
+import { detectProjectRuntime } from "../lib/detect-project-runtime";
 import {
   ResizableHandle,
   ResizablePanel,
@@ -15,6 +16,8 @@ import {
   RefreshCw,
   ChevronUp,
   ChevronDown,
+  Info,
+  ExternalLink,
 } from "lucide-react";
 import { Progress } from "@/components/ui/progress";
 import { Button } from "@/components/ui/button";
@@ -29,14 +32,6 @@ interface WebContainerPreviewProps {
   instance: WebContainer | null;
   writeFileSync?: (path: string, content: string) => Promise<void>;
   forceResetup?: boolean;
-}
-
-function pickStartScript(scripts?: Record<string, string>): string | null {
-  if (!scripts) return null;
-  if (scripts.dev) return "dev";
-  if (scripts.start) return "start";
-  if (scripts.serve) return "serve";
-  return null;
 }
 
 const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
@@ -55,15 +50,42 @@ const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
   const [isTerminalExpanded, setIsTerminalExpanded] = useState(false);
 
   const terminalRef = useRef<TerminalRef | null>(null);
-  const hasSetupStartedRef = useRef<boolean>(false);
+  const activeProjectKeyRef = useRef<string | null>(null);
   const serverProcessRef = useRef<WebContainerProcess | null>(null);
   const serverReadyListenerAttachedRef = useRef<boolean>(false);
   const prevForceResetupRef = useRef<boolean>(forceResetup);
+
+  const runtimeProfile = useMemo(
+    () => detectProjectRuntime(templateData),
+    [templateData],
+  );
+
+  const projectKey = useMemo(() => {
+    const topNames = templateData.items
+      .map((item) =>
+        "folderName" in item
+          ? `d:${item.folderName}`
+          : `f:${item.filename}.${item.fileExtension}`,
+      )
+      .join("|");
+    return `${templateData.folderName}::${topNames}`;
+  }, [templateData]);
 
   const previewUrl = readyUrl || serverUrl || "";
 
   const writeLog = useCallback((msg: string) => {
     terminalRef.current?.writeToTerminal(msg);
+  }, []);
+
+  const clearContainerRoot = useCallback(async (wc: WebContainer) => {
+    try {
+      const entries = await wc.fs.readdir(".");
+      for (const entry of entries) {
+        await wc.fs.rm(entry, { recursive: true, force: true });
+      }
+    } catch {
+      // Ignore cleanup errors on fresh boot
+    }
   }, []);
 
   const runSetup = useCallback(async () => {
@@ -74,6 +96,16 @@ const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
     try {
       setSetupError(null);
       setIsSetupComplete(false);
+      setReadyUrl("");
+
+      if (serverProcessRef.current) {
+        try {
+          serverProcessRef.current.kill();
+        } catch {
+          // Ignore exited process
+        }
+        serverProcessRef.current = null;
+      }
 
       if (!serverReadyListenerAttachedRef.current) {
         serverReadyListenerAttachedRef.current = true;
@@ -86,36 +118,49 @@ const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
         });
       }
 
-      let hasPackageJson = false;
-      let hasNodeModules = false;
-      let parsedScripts: Record<string, string> | undefined;
+      // Step 1: Transform & clean old workspace files
+      setCurrentStep(1);
+      writeLog(`🔄   Preparing ${runtimeProfile.frameworkLabel} workspace...\r\n`);
+      const files = transformToWebContainerFormat(templateData);
+      await clearContainerRoot(instance);
 
-      try {
-        const rawPkg = await instance.fs.readFile("package.json", "utf8");
-        hasPackageJson = true;
-        parsedScripts = (
-          JSON.parse(rawPkg) as { scripts?: Record<string, string> }
-        ).scripts;
-        await instance.fs.readdir("node_modules");
-        hasNodeModules = true;
-      } catch {
-        // Not yet mounted or installed
+      // Step 2: Mount files
+      setCurrentStep(2);
+      writeLog("📁   Mounting files to WebContainer...\r\n");
+      await instance.mount(files);
+      writeLog("✅   Files mounted\r\n");
+
+      // Non-web-server codebases (Python, Go, Rust, Node CLI without web script)
+      if (
+        runtimeProfile.mode === "unsupported-runtime" ||
+        runtimeProfile.mode === "node-cli"
+      ) {
+        setCurrentStep(4);
+        setIsSetupComplete(true);
+        writeLog(`ℹ️   ${runtimeProfile.reason}\r\n`);
+        return;
       }
 
-      if (hasPackageJson && hasNodeModules) {
-        const scriptName = pickStartScript(parsedScripts);
-        if (!scriptName) {
-          throw new Error(
-            'No "dev", "start", or "serve" script found in package.json.',
-          );
-        }
-
-        writeLog(
-          `⚡ Reusing mounted project and node_modules (npm run ${scriptName})...\r\n`,
-        );
+      // Static HTML / CSS / JS repository -> serve via lightweight Node static server
+      if (runtimeProfile.mode === "static-html") {
+        setCurrentStep(3);
+        writeLog("🌐   Starting static file server on port 3000...\r\n");
+        const staticServerCode = `
+          const http = require('http');
+          const fs = require('fs');
+          const path = require('path');
+          const mime = { '.html': 'text/html', '.css': 'text/css', '.js': 'application/javascript', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg' };
+          http.createServer((req, res) => {
+            const cleanUrl = (req.url || '/').split('?')[0];
+            let filePath = path.join(process.cwd(), cleanUrl === '/' ? 'index.html' : cleanUrl);
+            if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) filePath = path.join(process.cwd(), 'index.html');
+            const ext = path.extname(filePath).toLowerCase();
+            res.writeHead(200, { 'Content-Type': mime[ext] || 'text/plain' });
+            fs.createReadStream(filePath).pipe(res);
+          }).listen(3000, () => console.log('Static preview listening on http://localhost:3000'));
+        `;
         setCurrentStep(4);
-
-        const proc = await instance.spawn("npm", ["run", scriptName]);
+        const proc = await instance.spawn("node", ["-e", staticServerCode]);
         serverProcessRef.current = proc;
 
         void proc.output.pipeTo(
@@ -125,42 +170,15 @@ const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
             },
           }),
         );
-
-        const exitCode = await proc.exit;
-        if (!serverReadyFired && exitCode !== 0) {
-          throw new Error(
-            `"npm run ${scriptName}" exited with code ${exitCode}`,
-          );
-        }
         return;
       }
 
-      // Step 1: Transform template data
-      setCurrentStep(1);
-      writeLog("🔄   Transforming template data...\r\n");
-      const files = transformToWebContainerFormat(templateData);
-
-      // Step 2: Mount files
-      setCurrentStep(2);
-      writeLog("📁   Mounting files to WebContainer...\r\n");
-      await instance.mount(files);
-      writeLog("✅   Files mounted\r\n");
-
-      // Read scripts from mounted package.json
-      const mountedPkgRaw = await instance.fs.readFile("package.json", "utf8");
-      const mountedScripts = (
-        JSON.parse(mountedPkgRaw) as { scripts?: Record<string, string> }
-      ).scripts;
-      const scriptName = pickStartScript(mountedScripts);
-      if (!scriptName) {
-        throw new Error(
-          'No "dev", "start", or "serve" script found in package.json.',
-        );
-      }
+      // Node Web App (React, Vite, Next.js, Vue, Angular, Express, Hono)
+      const scriptName = runtimeProfile.startScript!;
 
       // Step 3: Install dependencies
       setCurrentStep(3);
-      writeLog("📦   Installing dependencies...\r\n");
+      writeLog("📦   Installing dependencies (npm install)...\r\n");
 
       const installProc = await instance.spawn("npm", [
         "install",
@@ -209,16 +227,16 @@ const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
       const message = err instanceof Error ? err.message : String(err);
       writeLog(`\r\n❌ Setup error: ${message}\r\n`);
       setSetupError(message);
-      hasSetupStartedRef.current = false;
+      activeProjectKeyRef.current = null;
     }
-  }, [instance, templateData, writeLog]);
+  }, [instance, templateData, runtimeProfile, clearContainerRoot, writeLog]);
 
   useEffect(() => {
     const justRequestedResetup = forceResetup && !prevForceResetupRef.current;
     prevForceResetupRef.current = forceResetup;
 
     if (justRequestedResetup) {
-      hasSetupStartedRef.current = false;
+      activeProjectKeyRef.current = null;
       setIsSetupComplete(false);
       setReadyUrl("");
       setCurrentStep(0);
@@ -227,21 +245,14 @@ const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
   }, [forceResetup]);
 
   useEffect(() => {
-    if (!instance || !templateData || hasSetupStartedRef.current) return;
-    hasSetupStartedRef.current = true;
+    if (!instance || !templateData) return;
+    if (activeProjectKeyRef.current === projectKey) return;
+    activeProjectKeyRef.current = projectKey;
     void runSetup();
-  }, [instance, templateData, runSetup]);
+  }, [instance, templateData, projectKey, runSetup]);
 
   const handleRestart = () => {
-    if (serverProcessRef.current) {
-      try {
-        serverProcessRef.current.kill();
-      } catch {
-        // Ignore already-exited process
-      }
-      serverProcessRef.current = null;
-    }
-    hasSetupStartedRef.current = false;
+    activeProjectKeyRef.current = null;
     setReadyUrl("");
     setCurrentStep(0);
     setSetupError(null);
@@ -263,35 +274,16 @@ const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
     );
   }
 
-  if (error || setupError) {
-    return (
-      <div className="flex h-full items-center justify-center p-4">
-        <div className="w-full max-w-md space-y-4 rounded-lg border border-red-500/30 bg-red-950/20 p-6 text-red-400">
-          <div className="flex items-center gap-2">
-            <XCircle className="h-5 w-5 shrink-0" />
-            <h3 className="font-semibold">Preview Error</h3>
-          </div>
-          <p className="text-xs leading-relaxed">{error || setupError}</p>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={handleRestart}
-          >
-            <RefreshCw className="mr-2 h-3.5 w-3.5" />
-            Retry Setup
-          </Button>
-        </div>
-      </div>
-    );
-  }
-
   const steps = [
-    { id: 1, label: "Transforming template data" },
+    { id: 1, label: "Preparing project files" },
     { id: 2, label: "Mounting files" },
     { id: 3, label: "Installing dependencies" },
-    { id: 4, label: "Starting development server" },
+    { id: 4, label: "Starting preview server" },
   ];
+
+  const isNonBrowserPreview =
+    runtimeProfile.mode === "unsupported-runtime" ||
+    runtimeProfile.mode === "node-cli";
 
   return (
     <div className="flex h-full min-h-0 w-full flex-col bg-background">
@@ -306,9 +298,48 @@ const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
           className="min-h-0"
         >
           <div className="flex h-full min-h-0 flex-col">
-            {!previewUrl || !isSetupComplete ? (
+            {error || setupError ? (
+              <div className="flex h-full items-center justify-center p-4">
+                <div className="w-full max-w-md space-y-4 rounded-lg border border-red-500/30 bg-red-950/20 p-6 text-red-400">
+                  <div className="flex items-center gap-2">
+                    <XCircle className="h-5 w-5 shrink-0" />
+                    <h3 className="font-semibold">Preview Error</h3>
+                  </div>
+                  <p className="text-xs leading-relaxed">
+                    {error || setupError}
+                  </p>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={handleRestart}
+                  >
+                    <RefreshCw className="mr-2 h-3.5 w-3.5" />
+                    Retry Setup
+                  </Button>
+                </div>
+              </div>
+            ) : isNonBrowserPreview && isSetupComplete ? (
+              <div className="flex h-full items-center justify-center p-6">
+                <div className="w-full max-w-md space-y-3 rounded-xl border bg-card p-6 text-center shadow-sm">
+                  <Info className="mx-auto h-8 w-8 text-amber-400" />
+                  <h3 className="text-base font-semibold">
+                    {runtimeProfile.frameworkLabel}
+                  </h3>
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    {runtimeProfile.reason}
+                  </p>
+                </div>
+              </div>
+            ) : !previewUrl || !isSetupComplete ? (
               <div className="flex h-full items-center justify-center p-4">
                 <div className="w-full max-w-md rounded-lg border bg-card p-5 shadow-sm">
+                  <div className="mb-3 flex items-center justify-between text-xs text-muted-foreground">
+                    <span>{runtimeProfile.frameworkLabel}</span>
+                    <span>
+                      Step {Math.min(currentStep, totalSteps)} of {totalSteps}
+                    </span>
+                  </div>
                   <Progress
                     value={(currentStep / totalSteps) * 100}
                     className="mb-4 h-2"
@@ -345,11 +376,39 @@ const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
                 </div>
               </div>
             ) : (
-              <iframe
-                src={previewUrl}
-                className="h-full w-full flex-1 border-0"
-                title="WebContainer Preview"
-              />
+              <div className="flex h-full min-h-0 flex-col">
+                <div className="flex items-center justify-between border-b bg-muted/40 px-3 py-1.5 text-xs">
+                  <span className="truncate font-mono text-muted-foreground">
+                    {previewUrl}
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={handleRestart}
+                      className="h-6 px-2 text-xs"
+                    >
+                      <RefreshCw className="mr-1 h-3 w-3" />
+                      Restart
+                    </Button>
+                    <a
+                      href={previewUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex h-6 items-center gap-1 rounded px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+                    >
+                      <ExternalLink className="h-3 w-3" />
+                      New Tab
+                    </a>
+                  </div>
+                </div>
+                <iframe
+                  src={previewUrl}
+                  className="h-full w-full flex-1 border-0"
+                  title="WebContainer Preview"
+                />
+              </div>
             )}
           </div>
         </ResizablePanel>

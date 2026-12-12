@@ -42,6 +42,27 @@ interface GitHubBlobResponse {
 const MAX_FILES_TO_IMPORT = 150;
 const MAX_FILE_SIZE_BYTES = 250_000;
 
+const IGNORED_PATH_SEGMENTS = new Set([
+  ".git",
+  "node_modules",
+  ".next",
+  "dist",
+  "build",
+  ".turbo",
+  ".vercel",
+  ".nuxt",
+  ".output",
+  "coverage",
+  "__pycache__",
+  ".venv",
+  "venv",
+]);
+
+function shouldIgnoreRepoPath(filePath: string): boolean {
+  const segments = filePath.split("/").filter(Boolean);
+  return segments.some((seg) => IGNORED_PATH_SEGMENTS.has(seg));
+}
+
 export function parseGitHubRepoUrl(rawInput: string): ParsedGitHubRepo | null {
   const trimmed = rawInput.trim().replace(/\.git$/i, "").replace(/\/+$/, "");
   if (!trimmed) return null;
@@ -143,14 +164,40 @@ function decodeBase64Utf8(base64Content: string): string {
   return Buffer.from(cleaned, "base64").toString("utf-8");
 }
 
-function inferTemplateFromLanguage(
+function inferTemplateFromRepo(
   language: string | null,
   paths: string[],
+  rootPackageJsonContent?: string,
 ): "REACT" | "NEXTJS" | "EXPRESS" | "VUE" | "HONO" | "ANGULAR" {
   const lowerPaths = paths.map((p) => p.toLowerCase());
+
+  if (rootPackageJsonContent) {
+    try {
+      const pkg = JSON.parse(rootPackageJsonContent) as {
+        dependencies?: Record<string, string>;
+        devDependencies?: Record<string, string>;
+      };
+      const deps = {
+        ...(pkg.dependencies ?? {}),
+        ...(pkg.devDependencies ?? {}),
+      };
+      if (deps.next) return "NEXTJS";
+      if (deps["@angular/core"]) return "ANGULAR";
+      if (deps.vue || deps.nuxt) return "VUE";
+      if (deps.hono) return "HONO";
+      if (deps.express) return "EXPRESS";
+      if (deps.react || deps.vite) return "REACT";
+    } catch {
+      // Fall back to file-path detection
+    }
+  }
+
   if (
     lowerPaths.some(
-      (p) => p === "next.config.ts" || p === "next.config.mjs" || p === "next.config.js",
+      (p) =>
+        p === "next.config.ts" ||
+        p === "next.config.mjs" ||
+        p === "next.config.js",
     )
   ) {
     return "NEXTJS";
@@ -158,14 +205,13 @@ function inferTemplateFromLanguage(
   if (lowerPaths.some((p) => p === "angular.json")) {
     return "ANGULAR";
   }
-  if (lowerPaths.some((p) => p === "vite.config.ts" || p === "vite.config.js") && lowerPaths.some((p) => p.endsWith(".vue"))) {
+  if (lowerPaths.some((p) => p.endsWith(".vue"))) {
     return "VUE";
   }
 
   switch (language?.toLowerCase()) {
     case "typescript":
     case "javascript":
-      return "REACT";
     default:
       return "REACT";
   }
@@ -216,16 +262,21 @@ export async function fetchGitHubRepositorySnapshot(parsed: ParsedGitHubRepo): P
   const treeData = (await treeRes.json()) as GitHubTreeResponse;
   const blobs = (treeData.tree ?? [])
     .filter(
-      (item): item is Required<Pick<GitHubTreeItem, "path" | "type" | "sha">> & GitHubTreeItem =>
+      (
+        item,
+      ): item is Required<Pick<GitHubTreeItem, "path" | "type" | "sha">> &
+        GitHubTreeItem =>
         item.type === "blob" &&
         typeof item.path === "string" &&
         typeof item.sha === "string" &&
+        !shouldIgnoreRepoPath(item.path) &&
         (item.size ?? 0) <= MAX_FILE_SIZE_BYTES,
     )
     .slice(0, MAX_FILES_TO_IMPORT);
 
   const rootItems: TemplateItem[] = [];
   const importedPaths: string[] = [];
+  let rootPackageJsonContent: string | undefined;
 
   // Fetch file contents in small concurrent batches
   const batchSize = 10;
@@ -251,6 +302,10 @@ export async function fetchGitHubRepositorySnapshot(parsed: ParsedGitHubRepo): P
           // Skip binary files containing null bytes
           if (decoded.includes("\u0000")) return;
 
+          if (blob.path.toLowerCase() === "package.json") {
+            rootPackageJsonContent = decoded;
+          }
+
           insertFileIntoTree(rootItems, blob.path, decoded);
           importedPaths.push(blob.path);
         } catch {
@@ -264,7 +319,11 @@ export async function fetchGitHubRepositorySnapshot(parsed: ParsedGitHubRepo): P
     title: repoData.name || parsed.repo,
     description:
       repoData.description || `Imported from ${parsed.normalizedUrl}`,
-    template: inferTemplateFromLanguage(repoData.language, importedPaths),
+    template: inferTemplateFromRepo(
+      repoData.language,
+      importedPaths,
+      rootPackageJsonContent,
+    ),
     templateFolder: {
       folderName: repoData.name || parsed.repo,
       items: rootItems,

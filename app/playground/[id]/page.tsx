@@ -11,9 +11,9 @@ import {
 } from "@/modules/playground/lib/path-to-json";
 
 import { toast } from "sonner";
-import React, { useEffect, useState, useRef, useCallback } from "react";
+import React, { useEffect, useState, useRef, useCallback, useMemo } from "react";
 
-import { FileText, AlertCircle, X, Settings, Bot } from "lucide-react";
+import { FileText, AlertCircle, X, Settings } from "lucide-react";
 
 import {
   DropdownMenu,
@@ -35,10 +35,44 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import PlaygroundEditor from "@/modules/playground/components/playground-editor";
 import { useWebContainer } from "@/modules/webcontainers/hooks/useWebContainer";
 import WebContainerPreview from "@/modules/webcontainers/components/webcontainer-preview";
+import { detectProjectRuntime } from "@/modules/webcontainers/lib/detect-project-runtime";
 import LoadingStep from "@/components/ui/loader";
 import { findFilePath } from "@/modules/playground/lib";
 import ToggleAI from "@/modules/playground/components/toggle-ai";
 import { useAISuggestions } from "@/modules/playground/hooks/useAISuggestion";
+
+function formatTemplateFileName(file: TemplateFile): string {
+  return file.fileExtension
+    ? `${file.filename}.${file.fileExtension}`
+    : file.filename;
+}
+
+function findFileByRelativePath(
+  root: TemplateFolder,
+  relativePath: string,
+): TemplateFile | null {
+  const segments = relativePath.split("/").filter(Boolean);
+  if (segments.length === 0) return null;
+
+  let currentFolder: TemplateFolder = root;
+  for (let i = 0; i < segments.length - 1; i++) {
+    const nextFolder = currentFolder.items.find(
+      (entry): entry is TemplateFolder =>
+        "folderName" in entry && entry.folderName === segments[i],
+    );
+    if (!nextFolder) return null;
+    currentFolder = nextFolder;
+  }
+
+  const targetName = segments[segments.length - 1];
+  for (const item of currentFolder.items) {
+    if (!("folderName" in item) && formatTemplateFileName(item) === targetName) {
+      return item;
+    }
+  }
+
+  return null;
+}
 
 const Page = () => {
   const { id } = useParams<{ id: string }>();
@@ -52,7 +86,6 @@ const Page = () => {
     closeAllFiles,
     openFile,
     closeFile,
-    editorContent,
     updateFileContent,
     handleAddFile,
     handleAddFolder,
@@ -76,18 +109,37 @@ const Page = () => {
   } = useWebContainer({ templateData });
 
   const lastSyncedContent = useRef<Map<string, string>>(new Map());
-
   const syncTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hasAutoOpenedRef = useRef<boolean>(false);
+
+  const runtimeProfile = useMemo(() => {
+    if (!templateData) return null;
+    return detectProjectRuntime(templateData);
+  }, [templateData]);
 
   useEffect(() => {
+    hasAutoOpenedRef.current = false;
     setPlaygroundId(id);
   }, [id, setPlaygroundId]);
 
   useEffect(() => {
-    if (templateData && !openFiles.length) {
-      setTemplateData(templateData);
+    if (!templateData) return;
+    setTemplateData(templateData);
+
+    if (!hasAutoOpenedRef.current && openFiles.length === 0) {
+      hasAutoOpenedRef.current = true;
+      const detected = detectProjectRuntime(templateData);
+      if (detected.entryFilePath) {
+        const entryFile = findFileByRelativePath(
+          templateData,
+          detected.entryFilePath,
+        );
+        if (entryFile) {
+          openFile(entryFile);
+        }
+      }
     }
-  }, [templateData, setTemplateData, openFiles.length]);
+  }, [templateData, setTemplateData, openFiles.length, openFile]);
 
   const wrappedHandleAddFile = useCallback(
     (newFile: TemplateFile, parentPath: string) => {
@@ -166,7 +218,7 @@ const Page = () => {
 
   const getFileRelativePath = useCallback(
     (file: TemplateFile): string => {
-      const fileName = `${file.filename}.${file.fileExtension}`;
+      const fileName = formatTemplateFileName(file);
 
       const findPath = (
         folder: typeof templateData,
@@ -224,7 +276,6 @@ const Page = () => {
   );
 
   const handleFileSelect = (file: TemplateFile) => {
-    console.log("HandlePath", file);
     openFile(file);
   };
 
@@ -236,22 +287,23 @@ const Page = () => {
       if (!fileToSave) return;
       const latestTemplateData = useFileExplorer.getState().templateData;
       if (!latestTemplateData) return;
+
+      const displayName = formatTemplateFileName(fileToSave);
+
       try {
         const filePath = findFilePath(fileToSave, latestTemplateData);
         if (!filePath) {
-          toast.error(
-            `Could not find path for file: ${fileToSave.filename}.${fileToSave.fileExtension}`,
-          );
+          toast.error(`Could not find path for file: ${displayName}`);
           return;
         }
         const updatedTemplateData = JSON.parse(
           JSON.stringify(latestTemplateData),
         );
 
-        const updateFileContent = (items: any[]): any[] =>
+        const updateFileContentInTree = (items: any[]): any[] =>
           items.map((item) => {
             if ("folderName" in item) {
-              return { ...item, items: updateFileContent(item.items) };
+              return { ...item, items: updateFileContentInTree(item.items) };
             } else if (
               item.filename === fileToSave.filename &&
               item.fileExtension === fileToSave.fileExtension
@@ -260,23 +312,22 @@ const Page = () => {
             }
             return item;
           });
-        updatedTemplateData.items = updateFileContent(
+        updatedTemplateData.items = updateFileContentInTree(
           updatedTemplateData.items,
         );
-        // Sync with WebContainer
+
         if (writeFileSync) {
           await writeFileSync(filePath, fileToSave.content);
+          
           lastSyncedContent.current.set(fileToSave.id, fileToSave.content);
           if (instance && instance.fs) {
             await instance.fs.writeFile(filePath, fileToSave.content);
           }
         }
 
-        // Use saveTemplateData to persist changes
         await saveTemplateData(updatedTemplateData);
         setTemplateData(updatedTemplateData);
 
-        // Update open files
         const updatedOpenFiles = openFiles.map((f) =>
           f.id === targetFileId
             ? {
@@ -289,14 +340,10 @@ const Page = () => {
         );
         setOpenFiles(updatedOpenFiles);
 
-        toast.success(
-          `Saved ${fileToSave.filename}.${fileToSave.fileExtension}`,
-        );
+        toast.success(`Saved ${displayName}`);
       } catch (error) {
         console.error("Error saving file:", error);
-        toast.error(
-          `Failed to save ${fileToSave.filename}.${fileToSave.fileExtension}`,
-        );
+        toast.error(`Failed to save ${displayName}`);
         throw error;
       }
     },
@@ -311,7 +358,7 @@ const Page = () => {
     ],
   );
 
-  const handleSaveAll = async () => {
+  const handleSaveAll = useCallback(async () => {
     const unsavedFiles = openFiles.filter((f) => f.hasUnsavedChanges);
 
     if (unsavedFiles.length === 0) {
@@ -322,10 +369,10 @@ const Page = () => {
     try {
       await Promise.all(unsavedFiles.map((f) => handleSave(f.id)));
       toast.success(`Saved ${unsavedFiles.length} file(s)`);
-    } catch (error) {
+    } catch {
       toast.error("Failed to save some files");
     }
-  };
+  }, [openFiles, handleSave]);
 
   const handleInsertAICode = useCallback(
     (
@@ -339,7 +386,7 @@ const Page = () => {
         return;
       }
 
-      const currentActiveName = `${activeFile.filename}.${activeFile.fileExtension}`;
+      const currentActiveName = formatTemplateFileName(activeFile);
       if (fileName && fileName !== currentActiveName) {
         toast.info(
           `Inserting into active file (${currentActiveName}) instead of ${fileName}.`,
@@ -364,23 +411,23 @@ const Page = () => {
     },
     [activeFile, handleEditorChange],
   );
-  // Add event to save file by click ctrl + s
-  React.useEffect(() => {
+
+  useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.ctrlKey && e.key === "s") {
         e.preventDefault();
-        handleSave();
+        void handleSave();
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [handleSave]);
 
-  React.useEffect(() => {
+  useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.ctrlKey && e.shiftKey && e.key === "s") {
         e.preventDefault();
-        handleSaveAll();
+        void handleSaveAll();
       }
     };
     window.addEventListener("keydown", handleKeyDown);
@@ -449,9 +496,16 @@ const Page = () => {
               <SidebarTrigger className="-ml-1 shrink-0 transition-transform duration-200 ease-out hover:scale-105 active:scale-95" />
               <Separator orientation="vertical" className="mr-1 h-4 shrink-0" />
               <div className="flex min-w-0 flex-1 flex-col">
-                <h1 className="truncate text-sm font-medium tracking-tight">
-                  {playgroundData?.title || "Code Playground"}
-                </h1>
+                <div className="flex items-center gap-2">
+                  <h1 className="truncate text-sm font-medium tracking-tight">
+                    {playgroundData?.title || "Code Playground"}
+                  </h1>
+                  {runtimeProfile && (
+                    <span className="shrink-0 rounded-md border border-amber-400/25 bg-amber-400/10 px-2 py-0.5 text-[11px] font-medium text-amber-300">
+                      {runtimeProfile.frameworkLabel}
+                    </span>
+                  )}
+                </div>
                 <p className="truncate text-xs text-muted-foreground">
                   {openFiles.length} File(s) open
                   {hasUnsavedChanges && " • Unsaved changes"}
@@ -463,7 +517,7 @@ const Page = () => {
               <div className="group relative inline-flex">
                 <button
                   type="button"
-                  onClick={() => handleSave()}
+                  onClick={() => void handleSave()}
                   disabled={!activeFile || !activeFile.hasUnsavedChanges}
                   className="inline-flex h-9 items-center justify-center rounded-md bg-linear-to-r from-amber-400 via-yellow-300 to-amber-400 px-3.5 text-sm font-semibold text-zinc-950 shadow-[0_0_20px_rgba(250,204,21,0.35)] transition-all duration-300 ease-out hover:-translate-y-0.5 hover:from-yellow-300 hover:via-amber-300 hover:to-yellow-400 hover:shadow-[0_0_26px_rgba(250,204,21,0.55)] active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/80 disabled:pointer-events-none disabled:translate-y-0 disabled:opacity-65 disabled:saturate-75 disabled:shadow-none sm:px-4"
                 >
@@ -478,7 +532,7 @@ const Page = () => {
               <div className="group relative inline-flex">
                 <button
                   type="button"
-                  onClick={handleSaveAll}
+                  onClick={() => void handleSaveAll()}
                   disabled={!hasUnsavedChanges}
                   className="inline-flex h-9 items-center justify-center rounded-md bg-linear-to-r from-amber-400 via-yellow-300 to-amber-400 px-3.5 text-sm font-semibold text-zinc-950 shadow-[0_0_20px_rgba(250,204,21,0.35)] transition-all duration-300 ease-out hover:-translate-y-0.5 hover:from-yellow-300 hover:via-amber-300 hover:to-yellow-400 hover:shadow-[0_0_26px_rgba(250,204,21,0.55)] active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/80 disabled:pointer-events-none disabled:translate-y-0 disabled:opacity-65 disabled:saturate-75 disabled:shadow-none sm:px-4"
                 >
@@ -529,8 +583,8 @@ const Page = () => {
           </header>
 
           <main className="flex min-h-0 flex-1 flex-col bg-background">
-            {openFiles.length > 0 ? (
-              <div className="flex h-full min-h-0 flex-col">
+            <div className="flex h-full min-h-0 flex-col">
+              {openFiles.length > 0 && (
                 <div className="border-b border-border bg-muted/30">
                   <Tabs
                     value={activeFileId || ""}
@@ -546,9 +600,7 @@ const Page = () => {
                           >
                             <div className="flex items-center gap-1.5">
                               <FileText className="size-3.5 text-muted-foreground" />
-                              <span>
-                                {file.filename}.{file.fileExtension}
-                              </span>
+                              <span>{formatTemplateFileName(file)}</span>
                               {file.hasUnsavedChanges && (
                                 <span className="h-2 w-2 rounded-full bg-amber-400" />
                               )}
@@ -578,17 +630,19 @@ const Page = () => {
                     </div>
                   </Tabs>
                 </div>
+              )}
 
-                <div className="flex min-h-0 flex-1">
-                  <ResizablePanelGroup
-                    orientation="horizontal"
-                    className="h-full w-full"
+              <div className="flex min-h-0 flex-1">
+                <ResizablePanelGroup
+                  orientation="horizontal"
+                  className="h-full w-full"
+                >
+                  <ResizablePanel
+                    defaultSize={isPreviewVisible ? 50 : 100}
+                    minSize={25}
+                    className="min-h-0"
                   >
-                    <ResizablePanel
-                      defaultSize={isPreviewVisible ? 50 : 100}
-                      minSize={25}
-                      className="min-h-0"
-                    >
+                    {openFiles.length > 0 ? (
                       <PlaygroundEditor
                         activeFile={activeFile}
                         content={activeFile?.content || ""}
@@ -602,46 +656,46 @@ const Page = () => {
                           clearSuggestion: ai.clearSuggestion,
                         }}
                       />
-                    </ResizablePanel>
-
-                    {isPreviewVisible && (
-                      <>
-                        <ResizableHandle withHandle />
-                        <ResizablePanel
-                          defaultSize={50}
-                          minSize={25}
-                          className="min-h-0"
-                        >
-                          <WebContainerPreview
-                            templateData={templateData!}
-                            instance={instance}
-                            writeFileSync={writeFileSync}
-                            isLoading={containerLoading}
-                            error={containerError}
-                            serverUrl={serverUrl!}
-                            forceResetup={false}
-                          />
-                        </ResizablePanel>
-                      </>
+                    ) : (
+                      <div className="flex h-full flex-col items-center justify-center gap-4 px-4 text-center text-muted-foreground">
+                        <div className="flex size-16 items-center justify-center rounded-2xl border border-amber-400/20 bg-amber-400/5 shadow-[0_0_24px_rgba(250,204,21,0.08)]">
+                          <FileText className="size-10 text-amber-300/75" />
+                        </div>
+                        <div className="space-y-1">
+                          <p className="text-lg font-medium tracking-tight text-foreground/90">
+                            No files open
+                          </p>
+                          <p className="text-sm text-muted-foreground">
+                            Select a file from the explorer to start editing
+                          </p>
+                        </div>
+                      </div>
                     )}
-                  </ResizablePanelGroup>
-                </div>
+                  </ResizablePanel>
+
+                  {isPreviewVisible && templateData && (
+                    <>
+                      <ResizableHandle withHandle />
+                      <ResizablePanel
+                        defaultSize={50}
+                        minSize={25}
+                        className="min-h-0"
+                      >
+                        <WebContainerPreview
+                          templateData={templateData}
+                          instance={instance}
+                          writeFileSync={writeFileSync}
+                          isLoading={containerLoading}
+                          error={containerError}
+                          serverUrl={serverUrl}
+                          forceResetup={false}
+                        />
+                      </ResizablePanel>
+                    </>
+                  )}
+                </ResizablePanelGroup>
               </div>
-            ) : (
-              <div className="flex h-full flex-col items-center justify-center gap-4 px-4 text-center text-muted-foreground transition-opacity duration-300">
-                <div className="flex size-16 items-center justify-center rounded-2xl border border-amber-400/20 bg-amber-400/5 shadow-[0_0_24px_rgba(250,204,21,0.08)]">
-                  <FileText className="size-10 text-amber-300/75" />
-                </div>
-                <div className="space-y-1">
-                  <p className="text-lg font-medium tracking-tight text-foreground/90">
-                    No files open
-                  </p>
-                  <p className="text-sm text-muted-foreground">
-                    Select a file from the explorer to start editing
-                  </p>
-                </div>
-              </div>
-            )}
+            </div>
           </main>
         </SidebarInset>
       </div>
@@ -649,9 +703,7 @@ const Page = () => {
         isOpen={isChatOpen}
         onClose={() => setIsChatOpen(false)}
         activeFileName={
-          activeFile
-            ? `${activeFile.filename}.${activeFile.fileExtension}`
-            : undefined
+          activeFile ? formatTemplateFileName(activeFile) : undefined
         }
         activeFileContent={activeFile?.content}
         activeFileLanguage={activeFile?.fileExtension}
