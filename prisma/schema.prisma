@@ -74,7 +74,7 @@ enum Templates {
 }
 
 model Playground {
-  id            String         @id @default(cuid()) @map("_id")
+  id            String         @id @default(auto()) @map("_id") @db.ObjectId
   title         String
   description   String?
   template      Templates      @default(REACT)
@@ -89,16 +89,16 @@ model Playground {
 }
 
 model TemplateFile {
-  id           String     @id @default(cuid()) @map("_id")
+  id           String     @id @default(auto()) @map("_id") @db.ObjectId
   content      Json
   createdAt    DateTime   @default(now())
   updatedAt    DateTime   @updatedAt
-  playgroundId String     @unique
+  playgroundId String     @unique @db.ObjectId
   playground   Playground @relation(fields: [playgroundId], references: [id], onDelete: Cascade)
 }
 
 model Collection {
-  id          String       @id @default(cuid()) @map("_id")
+  id          String       @id @default(auto()) @map("_id") @db.ObjectId
   name        String
   description String?
   userId      String       @db.ObjectId

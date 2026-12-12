@@ -29,7 +29,7 @@ const handleSubmit = async(data:{
   setSelectedTemplate(data);
   const res = await createPlayground({...data,
     description: data.description || "",});
-  toast.success("Playgorund created succesfully");
+  toast.success("Playground created succesfully");
 
   setIsModalOpen(false);
   router.push(`/playground/${res?.id}`)

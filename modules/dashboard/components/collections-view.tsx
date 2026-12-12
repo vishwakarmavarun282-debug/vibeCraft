@@ -211,32 +211,35 @@ export function CollectionsView({ initialCollections }: CollectionsViewProps) {
   };
 
   return (
-    <div className="flex w-full min-w-0 flex-col space-y-6 px-2 py-4 sm:px-4">
+    <div className="mx-auto flex w-full min-w-0 max-w-7xl flex-col gap-8 px-2 pb-16 pt-4 md:px-6">
       {/* Top Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Collections</h1>
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div className="flex flex-col gap-1">
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+            Collections
+          </h1>
           <p className="text-sm text-muted-foreground">
             Organize and manage your grouped playgrounds and repositories.
           </p>
         </div>
 
-        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
-          <div className="relative w-full sm:w-64">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+          <div className="relative w-full sm:w-72">
             <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search collections..."
-              className="h-9 pl-9"
+              aria-label="Search collections"
+              className="h-10 rounded-lg border-border/70 bg-card/40 pl-9 focus-visible:border-[#FFD700]/60 focus-visible:ring-[#FFD700]/20"
             />
           </div>
 
           <Button
             type="button"
             onClick={openCreateModal}
-            className="h-9 gap-1.5 bg-linear-to-r from-amber-400 via-yellow-400 to-yellow-500 hover:from-amber-500 hover:via-yellow-500 hover:to-yellow-600 text-sm text-black font-semibold shadow-lg shadow-yellow-500/20 transition-all duration-300"
+            className="h-10 gap-1.5 rounded-lg bg-[#FFD700] px-4 text-sm font-semibold text-zinc-950 transition-colors hover:bg-[#FFD700]/90 focus-visible:ring-[#FFD700]/40"
           >
             <Plus className="h-4 w-4" />
             <span>New Collection</span>
@@ -246,9 +249,13 @@ export function CollectionsView({ initialCollections }: CollectionsViewProps) {
 
       {/* Main Content */}
       {filteredCollections.length === 0 ? (
-        <div className="flex flex-col items-center justify-center rounded-xl border border-dashed py-16 text-center">
-          <FolderKanban className="mb-3 h-10 w-10 text-muted-foreground" />
-          <h2 className="text-base font-semibold">No collections yet</h2>
+        <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border/60 bg-card/30 px-6 py-16 text-center">
+          <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-xl border border-border/70 bg-muted/30">
+            <FolderKanban className="h-5 w-5 text-muted-foreground" />
+          </div>
+          <h2 className="text-base font-semibold text-foreground">
+            No collections yet
+          </h2>
           <p className="mt-1 max-w-sm text-sm text-muted-foreground">
             Create a collection or select projects on the Dashboard and click{" "}
             <span className="font-medium text-foreground">
@@ -260,16 +267,16 @@ export function CollectionsView({ initialCollections }: CollectionsViewProps) {
             type="button"
             onClick={openCreateModal}
             variant="outline"
-            className="mt-4 gap-1.5"
+            className="mt-5 gap-1.5 rounded-lg"
           >
-            <FolderPlus className="h-4 w-4" />
+            <FolderPlus className="h-4 w-4 text-[#FFD700]" />
             <span>Create Collection</span>
           </Button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
           {/* Left Column: Collections List */}
-          <div className="space-y-3 lg:col-span-5">
+          <div className="flex flex-col gap-2.5 lg:col-span-4">
             {filteredCollections.map((col) => {
               const isActive = selectedCollection?.id === col.id;
               return (
@@ -277,6 +284,7 @@ export function CollectionsView({ initialCollections }: CollectionsViewProps) {
                   key={col.id}
                   role="button"
                   tabIndex={0}
+                  aria-current={isActive ? "true" : undefined}
                   onClick={() => setActiveCollectionId(col.id)}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" || e.key === " ") {
@@ -284,62 +292,59 @@ export function CollectionsView({ initialCollections }: CollectionsViewProps) {
                       setActiveCollectionId(col.id);
                     }
                   }}
-                  className={`cursor-pointer rounded-xl border p-4 transition-all ${
+                  className={`group flex cursor-pointer items-center gap-3 rounded-xl border p-3.5 outline-none transition-all duration-200 focus-visible:ring-2 focus-visible:ring-[#FFD700]/30 ${
                     isActive
-                      ? "border-[#FFD700] bg-card shadow-sm"
-                      : "border-border bg-card/60 hover:border-border hover:bg-card"
+                      ? "border-[#FFD700]/40 bg-[#FFD700]/5"
+                      : "border-border/70 bg-card/40 hover:border-border hover:bg-card/70"
                   }`}
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <h2 className="truncate font-semibold text-foreground">
-                        {col.name}
-                      </h2>
-                      {col.description && (
-                        <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
-                          {col.description}
-                        </p>
-                      )}
-                    </div>
-                    <Badge
-                      variant="outline"
-                      className="shrink-0 border-[#FFD700]/60 text-[#FFD700]"
-                    >
-                      {col.playgrounds.length}{" "}
-                      {col.playgrounds.length === 1 ? "project" : "projects"}
-                    </Badge>
+                  <div
+                    className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border transition-colors ${
+                      isActive
+                        ? "border-[#FFD700]/30 bg-[#FFD700]/10 text-[#FFD700]"
+                        : "border-border/70 bg-muted/30 text-muted-foreground group-hover:text-foreground"
+                    }`}
+                  >
+                    <FolderKanban className="h-4.5 w-4.5" />
                   </div>
 
-                  <div className="mt-4 flex items-center justify-between text-xs text-muted-foreground">
-                    <span>
-                      Updated {format(new Date(col.updatedAt), "MMM d, yyyy")}
-                    </span>
+                  <div className="min-w-0 flex-1">
+                    <h2 className="truncate text-sm font-semibold text-foreground">
+                      {col.name}
+                    </h2>
+                    <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                      {col.playgrounds.length}{" "}
+                      {col.playgrounds.length === 1 ? "project" : "projects"}
+                      {" · "}
+                      {format(new Date(col.updatedAt), "MMM d, yyyy")}
+                    </p>
+                  </div>
 
-                    <div
-                      className="flex items-center gap-1"
-                      onClick={(e) => e.stopPropagation()}
+                  {/* Quick actions: revealed on hover/focus on desktop, always visible on touch */}
+                  <div
+                    className="flex shrink-0 items-center gap-0.5 transition-opacity duration-200 lg:opacity-0 lg:group-focus-within:opacity-100 lg:group-hover:opacity-100"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                      onClick={() => openEditModal(col)}
+                      aria-label={`Edit ${col.name}`}
                     >
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className="h-7 w-7"
-                        onClick={() => openEditModal(col)}
-                        aria-label={`Edit ${col.name}`}
-                      >
-                        <Edit3 className="h-3.5 w-3.5" />
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className="h-7 w-7 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                        onClick={() => setDeleteTarget(col)}
-                        aria-label={`Delete ${col.name}`}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
-                    </div>
+                      <Edit3 className="h-3.5 w-3.5" />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="h-7 w-7 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                      onClick={() => setDeleteTarget(col)}
+                      aria-label={`Delete ${col.name}`}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
                   </div>
                 </div>
               );
@@ -347,18 +352,23 @@ export function CollectionsView({ initialCollections }: CollectionsViewProps) {
           </div>
 
           {/* Right Column: Projects Inside Selected Collection */}
-          <div className="lg:col-span-7">
+          <div className="lg:sticky lg:top-4 lg:col-span-8">
             {selectedCollection && (
-              <div className="rounded-xl border border-border bg-card p-5">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
-                  <div>
-                    <h2 className="text-lg font-semibold">
-                      {selectedCollection.name}
-                    </h2>
-                    <p className="text-xs text-muted-foreground">
-                      {selectedCollection.description ||
-                        `${selectedCollection.playgrounds.length} grouped project(s)`}
-                    </p>
+              <div className="overflow-hidden rounded-2xl border border-border/70 bg-card/40">
+                <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border/60 px-5 py-4 sm:px-6">
+                  <div className="flex min-w-0 items-center gap-3.5">
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[#FFD700]/30 bg-[#FFD700]/10 text-[#FFD700]">
+                      <FolderKanban className="h-5 w-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <h2 className="truncate text-lg font-semibold leading-tight text-foreground">
+                        {selectedCollection.name}
+                      </h2>
+                      <p className="mt-0.5 truncate text-sm text-muted-foreground">
+                        {selectedCollection.description ||
+                          `${selectedCollection.playgrounds.length} grouped project(s)`}
+                      </p>
+                    </div>
                   </div>
 
                   <div className="flex items-center gap-2">
@@ -367,17 +377,17 @@ export function CollectionsView({ initialCollections }: CollectionsViewProps) {
                       variant="outline"
                       size="sm"
                       onClick={() => openEditModal(selectedCollection)}
-                      className="gap-1.5"
+                      className="h-8 gap-1.5 rounded-lg"
                     >
                       <Edit3 className="h-3.5 w-3.5" />
                       <span>Edit</span>
                     </Button>
                     <Button
                       type="button"
-                      variant="outline"
+                      variant="ghost"
                       size="sm"
                       onClick={() => setDeleteTarget(selectedCollection)}
-                      className="gap-1.5 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                      className="h-8 gap-1.5 rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                       <span>Delete</span>
@@ -386,48 +396,67 @@ export function CollectionsView({ initialCollections }: CollectionsViewProps) {
                 </div>
 
                 {selectedCollection.playgrounds.length === 0 ? (
-                  <div className="py-12 text-center text-sm text-muted-foreground">
-                    No projects in this collection yet. Select projects from the
-                    Dashboard and click{" "}
-                    <span className="font-medium text-foreground">
-                      Add to collection
-                    </span>
-                    .
+                  <div className="flex flex-col items-center px-6 py-14 text-center">
+                    <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-xl border border-border/70 bg-muted/30">
+                      <FolderPlus className="h-5 w-5 text-muted-foreground" />
+                    </div>
+                    <p className="text-base font-semibold text-foreground">
+                      No projects in this collection yet
+                    </p>
+                    <p className="mt-1 max-w-sm text-sm text-muted-foreground">
+                      Select projects on the Dashboard and click{" "}
+                      <span className="font-medium text-foreground">
+                        Add to collection
+                      </span>
+                      .
+                    </p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      nativeButton={false}
+                      render={<Link href="/dashboard" />}
+                      className="mt-5 h-9 gap-1.5 rounded-lg"
+                    >
+                      <span>Go to Dashboard</span>
+                    </Button>
                   </div>
                 ) : (
-                  <div className="mt-4 divide-y divide-border">
+                  <div className="flex flex-col gap-1 p-2">
                     {selectedCollection.playgrounds.map((project) => (
                       <div
                         key={project.id}
-                        className="flex flex-col justify-between gap-3 py-3.5 sm:flex-row sm:items-center"
+                        className="group flex flex-col justify-between gap-3 rounded-lg px-3.5 py-3 transition-colors duration-200 hover:bg-muted/30 sm:flex-row sm:items-center"
                       >
                         <div className="min-w-0">
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-2.5">
                             <Link
                               href={`/playground/${project.id}`}
-                              className="truncate font-medium text-foreground hover:underline"
+                              className="truncate text-sm font-semibold text-foreground transition-colors hover:text-[#FFD700]"
                             >
                               {project.title}
                             </Link>
-                            <Badge variant="secondary" className="text-[11px]">
+                            <Badge
+                              variant="outline"
+                              className="shrink-0 border-[#FFD700]/60 bg-[#E93F3F15] px-2 text-[10px] uppercase text-[#FFD700]"
+                            >
                               {project.template}
                             </Badge>
                           </div>
-                          {project.description && (
-                            <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                              {project.description}
-                            </p>
-                          )}
+                          <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                            {project.description ||
+                              `Updated ${format(new Date(project.updatedAt), "MMM d, yyyy")}`}
+                          </p>
                         </div>
 
-                        <div className="flex shrink-0 items-center gap-2">
+                        <div className="flex shrink-0 items-center gap-1.5">
                           <Button
                             type="button"
                             variant="outline"
                             size="sm"
                             nativeButton={false}
                             render={<Link href={`/playground/${project.id}`} />}
-                            className="h-8 gap-1"
+                            className="h-8 gap-1.5 rounded-lg"
                           >
                             <ExternalLink className="h-3.5 w-3.5" />
                             <span>Open IDE</span>
@@ -444,7 +473,7 @@ export function CollectionsView({ initialCollections }: CollectionsViewProps) {
                                 project.id,
                               )
                             }
-                            className="h-8 gap-1 text-muted-foreground hover:text-destructive"
+                            className="h-8 gap-1.5 rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                           >
                             <Unlink className="h-3.5 w-3.5" />
                             <span>Remove</span>
@@ -462,7 +491,7 @@ export function CollectionsView({ initialCollections }: CollectionsViewProps) {
 
       {/* Create Collection Dialog */}
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="border-border/40 bg-background/95 p-6 shadow-2xl backdrop-blur-xl sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Create Collection</DialogTitle>
             <DialogDescription>
@@ -491,6 +520,7 @@ export function CollectionsView({ initialCollections }: CollectionsViewProps) {
                 onChange={(e) => setDescriptionInput(e.target.value)}
                 placeholder="Short note about this group..."
                 rows={3}
+                className="resize-none"
               />
             </div>
             <DialogFooter>
@@ -515,7 +545,7 @@ export function CollectionsView({ initialCollections }: CollectionsViewProps) {
         open={Boolean(editTarget)}
         onOpenChange={(open) => !open && setEditTarget(null)}
       >
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="border-border/40 bg-background/95 p-6 shadow-2xl backdrop-blur-xl sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Edit Collection</DialogTitle>
             <DialogDescription>
@@ -539,6 +569,7 @@ export function CollectionsView({ initialCollections }: CollectionsViewProps) {
                 value={descriptionInput}
                 onChange={(e) => setDescriptionInput(e.target.value)}
                 rows={3}
+                className="resize-none"
               />
             </div>
             <DialogFooter>
@@ -563,7 +594,7 @@ export function CollectionsView({ initialCollections }: CollectionsViewProps) {
         open={Boolean(deleteTarget)}
         onOpenChange={(open) => !open && setDeleteTarget(null)}
       >
-        <AlertDialogContent>
+        <AlertDialogContent className="border-destructive/20 bg-background/95 shadow-2xl backdrop-blur-xl">
           <AlertDialogHeader>
             <AlertDialogTitle>
               Delete &ldquo;{deleteTarget?.name}&rdquo;?

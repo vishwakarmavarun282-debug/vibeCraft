@@ -23,23 +23,25 @@ async function ProjectsContent() {
 
 function ProjectsFallback() {
   return (
-    <div className="flex w-full flex-col space-y-5">
+    <div className="flex w-full flex-col gap-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="space-y-1.5">
-          <div className="h-7 w-32 animate-pulse rounded bg-muted" />
-          <div className="h-4 w-64 animate-pulse rounded bg-muted" />
+        <div className="space-y-2">
+          <div className="h-7 w-32 animate-pulse rounded-md bg-muted/60" />
+          <div className="h-4 w-64 animate-pulse rounded-md bg-muted/40" />
         </div>
-        <div className="h-9 w-full animate-pulse rounded bg-muted sm:w-64" />
+        <div className="h-10 w-full animate-pulse rounded-lg border border-border/70 bg-card/40 sm:w-72" />
       </div>
-      <div className="h-64 w-full animate-pulse rounded-lg border bg-muted/40" />
+      <div className="h-56 w-full animate-pulse rounded-xl border border-border/70 bg-card/40" />
     </div>
   );
 }
 
 export default function ProjectsPage() {
   return (
-    <Suspense fallback={<ProjectsFallback />}>
-      <ProjectsContent />
-    </Suspense>
+    <div className="mx-auto flex w-full max-w-7xl flex-col px-2 pb-24 pt-4 md:px-6">
+      <Suspense fallback={<ProjectsFallback />}>
+        <ProjectsContent />
+      </Suspense>
+    </div>
   );
 }
