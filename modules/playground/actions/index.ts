@@ -13,6 +13,7 @@ export const getPlaygroundById = async (id: string) => {
         id: true,
         title: true,
         description: true,
+        isGitHubRepo: true,
         templateFiles: {
           select: {
             content: true,

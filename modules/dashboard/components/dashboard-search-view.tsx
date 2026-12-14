@@ -10,6 +10,8 @@ export interface DashboardPlaygroundItem {
   title: string;
   description: string | null;
   template: Templates;
+  runtimeLabel?: string | null;
+  isGitHubRepo?: boolean;
   createdAt: Date;
   updatedAt: Date;
   userId: string;
@@ -40,19 +42,22 @@ export default function DashboardSearchView({
   const [query, setQuery] = useState("");
 
   const filteredPlaygrounds = useMemo(() => {
-    const normalized = query.trim().toLowerCase();
-    if (!normalized) return playgrounds;
+  const normalized = query.trim().toLowerCase();
+  if (!normalized) return playgrounds;
 
-    return playgrounds.filter((project) => {
-      const titleMatch = project.title.toLowerCase().includes(normalized);
-      const descriptionMatch = (project.description ?? "")
-        .toLowerCase()
-        .includes(normalized);
-      const templateMatch = project.template.toLowerCase().includes(normalized);
+  return playgrounds.filter((project) => {
+    const titleMatch = project.title.toLowerCase().includes(normalized);
+    const descriptionMatch = (project.description ?? "")
+      .toLowerCase()
+      .includes(normalized);
+    const displayTemplate = project.runtimeLabel || project.template;
+    const templateMatch =
+      displayTemplate.toLowerCase().includes(normalized) ||
+      project.template.toLowerCase().includes(normalized);
 
-      return titleMatch || descriptionMatch || templateMatch;
-    });
-  }, [playgrounds, query]);
+    return titleMatch || descriptionMatch || templateMatch;
+  });
+}, [playgrounds, query]);
 
   if (playgrounds.length === 0) {
     return <>{emptyState}</>;

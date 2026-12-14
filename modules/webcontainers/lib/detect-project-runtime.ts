@@ -167,7 +167,7 @@ export function detectProjectRuntime(
   if (rootHtml) {
     return {
       mode: "static-html",
-      frameworkLabel: "Static HTML / CSS / JS",
+      frameworkLabel: "WEB-STARTER-KIT",
       startScript: null,
       hasPackageJson: false,
       hasRootIndexHtml: true,

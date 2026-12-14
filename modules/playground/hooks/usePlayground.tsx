@@ -8,7 +8,13 @@ import { getPlaygroundById, SaveUpdatedCode } from "../actions";
 interface PlaygroundData {
   id: string;
   title?: string;
+  isGitHubRepo?: boolean;
+  runtimeLabel?: string | null;
   [key: string]: unknown;
+}
+
+interface LoadPlaygroundOptions {
+  silent?: boolean;
 }
 
 interface UsePlaygroundReturn {
@@ -16,7 +22,8 @@ interface UsePlaygroundReturn {
   templateData: TemplateFolder | null;
   isLoading: boolean;
   error: string | null;
-  loadPlayground: () => Promise<void>;
+  loadPlayground: (options?: LoadPlaygroundOptions) => Promise<void>;
+  reloadPlayground: (options?: LoadPlaygroundOptions) => Promise<void>;
   saveTemplateData: (data: TemplateFolder) => Promise<void>;
 }
 
@@ -76,65 +83,76 @@ export const usePlayground = (id: string): UsePlaygroundReturn => {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const loadPlayground = useCallback(async () => {
-    if (!id) return;
+  const loadPlayground = useCallback(
+    async (options?: LoadPlaygroundOptions) => {
+      if (!id) return;
+      const silent = options?.silent ?? false;
 
-    try {
-      setIsLoading(true);
-      setError(null);
+      try {
+        setIsLoading(true);
+        setError(null);
 
-      const data = await getPlaygroundById(id);
+        const data = await getPlaygroundById(id);
 
-      if (data && typeof data === "object" && "id" in data) {
-        setPlaygroundData(data as PlaygroundData);
-      } else if (data && typeof data === "object") {
-        setPlaygroundData({ ...(data as Record<string, unknown>), id });
-      }
+        if (data && typeof data === "object" && "id" in data) {
+          setPlaygroundData(data as PlaygroundData);
+        } else if (data && typeof data === "object") {
+          setPlaygroundData({ ...(data as Record<string, unknown>), id });
+        }
 
-      const templateFiles =
-        data && typeof data === "object" && "templateFiles" in data
-          ? (data.templateFiles as Array<{ content?: unknown }> | undefined)
-          : undefined;
-      const rawContent = templateFiles?.[0]?.content;
-      const savedFolder = normalizeTemplateFolder(
-        rawContent,
-        typeof (data as { title?: unknown })?.title === "string"
-          ? ((data as { title: string }).title)
-          : "Root",
-      );
-
-      if (savedFolder && savedFolder.items.length > 0) {
-        setTemplateData(savedFolder);
-        toast.success("Playground loaded successfully");
-        return;
-      }
-
-      const res = await fetch(`/api/template/${id}`);
-      if (!res.ok) throw new Error(`Failed to load template: ${res.status}`);
-
-      const templatesRes = await res.json();
-      if (templatesRes.templateJson && Array.isArray(templatesRes.template)) {
-        setTemplateData({
-          folderName: "Root",
-          items: templatesRes.templateJson,
-        });
-      } else {
-        setTemplateData(
-          templatesRes.templateJson || {
-            folderName: "Root",
-            items: [],
-          },
+        const templateFiles =
+          data && typeof data === "object" && "templateFiles" in data
+            ? (data.templateFiles as Array<{ content?: unknown }> | undefined)
+            : undefined;
+        const rawContent = templateFiles?.[0]?.content;
+        const savedFolder = normalizeTemplateFolder(
+          rawContent,
+          typeof (data as { title?: unknown })?.title === "string"
+            ? (data as { title: string }).title
+            : "Root",
         );
+
+        if (savedFolder && savedFolder.items.length > 0) {
+          setTemplateData(savedFolder);
+          if (!silent) {
+            toast.success("Playground loaded successfully");
+          }
+          return;
+        }
+
+        const res = await fetch(`/api/template/${id}`);
+        if (!res.ok) throw new Error(`Failed to load template: ${res.status}`);
+
+        const templatesRes = await res.json();
+        if (
+          templatesRes.templateJson &&
+          Array.isArray(templatesRes.template)
+        ) {
+          setTemplateData({
+            folderName: "Root",
+            items: templatesRes.templateJson,
+          });
+        } else {
+          setTemplateData(
+            templatesRes.templateJson || {
+              folderName: "Root",
+              items: [],
+            },
+          );
+        }
+        if (!silent) {
+          toast.success("Template loaded successfully");
+        }
+      } catch (err) {
+        console.error("Error loading playground", err);
+        setError("Failed to load playground data");
+        toast.error("Failed to load playground data");
+      } finally {
+        setIsLoading(false);
       }
-      toast.success("Template loaded successfully");
-    } catch (err) {
-      console.error("Error loading playground", err);
-      setError("Failed to load playground data");
-      toast.error("Failed to load playground data");
-    } finally {
-      setIsLoading(false);
-    }
-  }, [id]);
+    },
+    [id],
+  );
 
   const saveTemplateData = useCallback(
     async (data: TemplateFolder) => {
@@ -161,6 +179,14 @@ export const usePlayground = (id: string): UsePlaygroundReturn => {
     isLoading,
     error,
     loadPlayground,
+    reloadPlayground: loadPlayground,
     saveTemplateData,
   };
 };
+/*
+```[cite: 12]
+
+Also make sure `getPlaygroundById` in `modules/playground/actions/index.ts` selects `isGitHubRepo: true` (and `runtimeLabel: true` if added to Prisma) so `playgroundData?.isGitHubRepo` is available on the client in `app/playground/[id]/page.tsx` to show or hide the **Sync GitHub** button[cite: 8, 12].
+
+How would you like to proceed—wiring the **Sync GitHub** button into `app/playground/[id]/page.tsx`, or moving straight to **Step 3: Subfolder-Rooted & Monorepo Repositories**?
+*/

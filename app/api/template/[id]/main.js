@@ -2,7 +2,7 @@ const datDBSa = [
   {
     "filename": "package",
     "fileExtension": "json",
-    "content": "{\r\n  \"name\": \"react-ts-starter\",\r\n  \"private\": true,\r\n  \"scripts\": {\r\n    \"start\": \"react-scripts start\",\r\n    \"build\": \"react-scripts build\",\r\n    \"test\": \"react-scripts test --env=jsdom\",\r\n    \"eject\": \"react-scripts eject\"\r\n  },\r\n  \"dependencies\": {\r\n    \"@types/react\": \"^18.2.21\",\r\n    \"@types/react-dom\": \"^18.2.7\",\r\n    \"react\": \"^18.2.0\",\r\n    \"react-dom\": \"^18.2.0\"\r\n  },\r\n  \"devDependencies\": {\r\n    \"react-scripts\": \"^5.0.1\",\r\n    \"typescript\": \"^4.9.5\"\r\n  },\r\n  \"browserslist\": [\r\n    \"defaults\"\r\n  ]\r\n}\r\n"
+    "content": "{\r\n  \"name\": \"react-starter\",\r\n  \"private\": true,\r\n  \"scripts\": {\r\n    \"start\": \"react-scripts start\",\r\n    \"build\": \"react-scripts build\",\r\n    \"test\": \"react-scripts test --env=jsdom\",\r\n    \"eject\": \"react-scripts eject\"\r\n  },\r\n  \"dependencies\": {\r\n    \"@types/react\": \"^18.2.21\",\r\n    \"@types/react-dom\": \"^18.2.7\",\r\n    \"react\": \"^18.2.0\",\r\n    \"react-dom\": \"^18.2.0\"\r\n  },\r\n  \"devDependencies\": {\r\n    \"react-scripts\": \"^5.0.1\",\r\n    \"typescript\": \"^4.9.5\"\r\n  },\r\n  \"browserslist\": [\r\n    \"defaults\"\r\n  ]\r\n}\r\n"
   },
   {
     "folderName": "public",

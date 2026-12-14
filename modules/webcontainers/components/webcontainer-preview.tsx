@@ -32,6 +32,7 @@ interface WebContainerPreviewProps {
   instance: WebContainer | null;
   writeFileSync?: (path: string, content: string) => Promise<void>;
   forceResetup?: boolean;
+  lastSyncedAt?: number;
 }
 
 const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
@@ -41,6 +42,7 @@ const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
   isLoading,
   serverUrl,
   forceResetup = false,
+  lastSyncedAt = 0,
 }) => {
   const [readyUrl, setReadyUrl] = useState<string>("");
   const [currentStep, setCurrentStep] = useState<number>(0);
@@ -48,6 +50,7 @@ const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
   const [setupError, setSetupError] = useState<string | null>(null);
   const [isSetupComplete, setIsSetupComplete] = useState<boolean>(false);
   const [isTerminalExpanded, setIsTerminalExpanded] = useState(false);
+  const [iframeKey, setIframeKey] = useState<number>(0);
 
   const terminalRef = useRef<TerminalRef | null>(null);
   const activeProjectKeyRef = useRef<string | null>(null);
@@ -65,7 +68,9 @@ const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
       .map((item) =>
         "folderName" in item
           ? `d:${item.folderName}`
-          : `f:${item.filename}.${item.fileExtension}`,
+          : item.fileExtension
+            ? `f:${item.filename}.${item.fileExtension}`
+            : `f:${item.filename}`,
       )
       .join("|");
     return `${templateData.folderName}::${topNames}`;
@@ -141,7 +146,7 @@ const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
         return;
       }
 
-      // Static HTML / CSS / JS repository -> serve via lightweight Node static server
+      // Static HTML / CSS / JS repository -> serve via Node static server with no-store
       if (runtimeProfile.mode === "static-html") {
         setCurrentStep(3);
         writeLog("🌐   Starting static file server on port 3000...\r\n");
@@ -155,7 +160,10 @@ const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
             let filePath = path.join(process.cwd(), cleanUrl === '/' ? 'index.html' : cleanUrl);
             if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) filePath = path.join(process.cwd(), 'index.html');
             const ext = path.extname(filePath).toLowerCase();
-            res.writeHead(200, { 'Content-Type': mime[ext] || 'text/plain' });
+            res.writeHead(200, {
+              'Content-Type': mime[ext] || 'text/plain',
+              'Cache-Control': 'no-store, no-cache, must-revalidate',
+            });
             fs.createReadStream(filePath).pipe(res);
           }).listen(3000, () => console.log('Static preview listening on http://localhost:3000'));
         `;
@@ -251,12 +259,21 @@ const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
     void runSetup();
   }, [instance, templateData, projectKey, runSetup]);
 
+  // Refresh iframe automatically when static HTML/CSS/JS files are written to WebContainer
+  useEffect(() => {
+    if (!lastSyncedAt || !isSetupComplete) return;
+    if (runtimeProfile.mode === "static-html") {
+      setIframeKey((prev) => prev + 1);
+    }
+  }, [lastSyncedAt, isSetupComplete, runtimeProfile.mode]);
+
   const handleRestart = () => {
     activeProjectKeyRef.current = null;
     setReadyUrl("");
     setCurrentStep(0);
     setSetupError(null);
     setIsSetupComplete(false);
+    setIframeKey((prev) => prev + 1);
     void runSetup();
   };
 
@@ -377,33 +394,45 @@ const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
               </div>
             ) : (
               <div className="flex h-full min-h-0 flex-col">
-                <div className="flex items-center justify-between border-b bg-muted/40 px-3 py-1.5 text-xs">
-                  <span className="truncate font-mono text-muted-foreground">
-                    {previewUrl}
-                  </span>
-                  <div className="flex items-center gap-1">
+                <div className="flex h-8 shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-zinc-950/70 px-2.5">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-400">
+                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                      Live
+                    </span>
+                    <span
+                      title={previewUrl}
+                      className="truncate font-mono text-[11px] text-muted-foreground/70"
+                    >
+                      localhost:3000
+                    </span>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
                     <Button
                       type="button"
-                      size="sm"
+                      size="icon"
                       variant="ghost"
                       onClick={handleRestart}
-                      className="h-6 px-2 text-xs"
+                      title="Restart preview server"
+                      aria-label="Restart preview server"
+                      className="h-6 w-6 text-muted-foreground hover:text-foreground"
                     >
-                      <RefreshCw className="mr-1 h-3 w-3" />
-                      Restart
+                      <RefreshCw className="h-3.5 w-3.5" />
                     </Button>
                     <a
                       href={previewUrl}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex h-6 items-center gap-1 rounded px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+                      title="Open preview in new tab"
+                      aria-label="Open preview in new tab"
+                      className="inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                     >
-                      <ExternalLink className="h-3 w-3" />
-                      New Tab
+                      <ExternalLink className="h-3.5 w-3.5" />
                     </a>
                   </div>
                 </div>
                 <iframe
+                  key={iframeKey}
                   src={previewUrl}
                   className="h-full w-full flex-1 border-0"
                   title="WebContainer Preview"

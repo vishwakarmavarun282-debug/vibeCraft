@@ -4,12 +4,44 @@ import { resolveDatabaseUserId } from "@/modules/auth/actions";
 import { db } from "@/lib/db";
 import { Prisma, Templates } from "@prisma/client";
 import { revalidatePath } from "next/cache";
+import { detectProjectRuntime } from "@/modules/webcontainers/lib/detect-project-runtime";
+import type { TemplateFolder } from "@/modules/playground/lib/path-to-json";
 
 function revalidateWorkspacePaths() {
   revalidatePath("/dashboard");
   revalidatePath("/projects");
   revalidatePath("/repositories");
   revalidatePath("/collections");
+}
+
+function resolveProjectRuntimeLabel(project: {
+  runtimeLabel?: string | null;
+  isGitHubRepo?: boolean;
+  template: Templates;
+  templateFiles?: Array<{ content: unknown }>;
+}): string | null {
+  if (project.runtimeLabel) return project.runtimeLabel;
+  if (!project.isGitHubRepo) return null;
+
+  const rawContent = project.templateFiles?.[0]?.content;
+  if (!rawContent) return null;
+
+  try {
+    const parsed =
+      typeof rawContent === "string" ? JSON.parse(rawContent) : rawContent;
+    if (
+      parsed &&
+      typeof parsed === "object" &&
+      "items" in parsed &&
+      Array.isArray((parsed as { items?: unknown }).items)
+    ) {
+      return detectProjectRuntime(parsed as TemplateFolder).frameworkLabel;
+    }
+  } catch {
+    // Ignore malformed JSON
+  }
+
+  return null;
 }
 
 export const createPlayground = async (data: {
@@ -45,7 +77,7 @@ export const getAllPlaygroundForUser = async () => {
   if (!userId) return [];
 
   try {
-    const playground = await db.playground.findMany({
+    const playgrounds = await db.playground.findMany({
       where: {
         userId,
       },
@@ -54,9 +86,18 @@ export const getAllPlaygroundForUser = async () => {
       },
       include: {
         user: true,
+        templateFiles: {
+          select: {
+            content: true,
+          },
+        },
       },
     });
-    return playground;
+
+    return playgrounds.map(({ templateFiles, ...rest }) => ({
+      ...rest,
+      runtimeLabel: resolveProjectRuntimeLabel({ ...rest, templateFiles }),
+    }));
   } catch (error) {
     console.log(error);
     return [];
@@ -93,7 +134,7 @@ export const getGitHubRepositoriesForUser = async () => {
   if (!userId) return [];
 
   try {
-    return await db.playground.findMany({
+    const repos = await db.playground.findMany({
       where: {
         userId,
         isGitHubRepo: true,
@@ -103,8 +144,18 @@ export const getGitHubRepositoriesForUser = async () => {
       },
       include: {
         user: true,
+        templateFiles: {
+          select: {
+            content: true,
+          },
+        },
       },
     });
+
+    return repos.map(({ templateFiles, ...rest }) => ({
+      ...rest,
+      runtimeLabel: resolveProjectRuntimeLabel({ ...rest, templateFiles }),
+    }));
   } catch (error) {
     console.error("Error fetching GitHub repositories:", error);
     return [];
@@ -155,6 +206,7 @@ export const duplicateProjectById = async (id: string) => {
         title: `${originalPlayground.title} (Copy)`,
         description: originalPlayground.description,
         template: originalPlayground.template,
+        runtimeLabel: originalPlayground.runtimeLabel,
         isGitHubRepo: originalPlayground.isGitHubRepo,
         userId: originalPlayground.userId,
         ...(firstTemplateFile
@@ -176,3 +228,19 @@ export const duplicateProjectById = async (id: string) => {
     console.error("Error duplicating project:", error);
   }
 };
+export interface DashboardPlaygroundItem {
+  id: string;
+  title: string;
+  description: string | null;
+  template: Templates;
+  runtimeLabel?: string | null;
+  isGitHubRepo?: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+  userId: string;
+  user?: {
+    name?: string | null;
+    image?: string | null;
+  } | null;
+}
+

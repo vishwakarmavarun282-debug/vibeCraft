@@ -78,6 +78,7 @@ model Playground {
   title         String
   description   String?
   template      Templates      @default(REACT)
+  runtimeLabel  String?
   templateFiles TemplateFile[]
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt

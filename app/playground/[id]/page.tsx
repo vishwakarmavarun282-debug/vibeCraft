@@ -11,9 +11,15 @@ import {
 } from "@/modules/playground/lib/path-to-json";
 
 import { toast } from "sonner";
-import React, { useEffect, useState, useRef, useCallback, useMemo } from "react";
+import React, {
+  useEffect,
+  useState,
+  useRef,
+  useCallback,
+  useMemo,
+} from "react";
 
-import { FileText, AlertCircle, X, Settings } from "lucide-react";
+import { FileText, AlertCircle, X, Settings, RefreshCw } from "lucide-react";
 
 import {
   DropdownMenu,
@@ -40,6 +46,7 @@ import LoadingStep from "@/components/ui/loader";
 import { findFilePath } from "@/modules/playground/lib";
 import ToggleAI from "@/modules/playground/components/toggle-ai";
 import { useAISuggestions } from "@/modules/playground/hooks/useAISuggestion";
+import { syncGitHubRepositoryById } from "@/modules/dashboard/actions/github";
 
 function formatTemplateFileName(file: TemplateFile): string {
   return file.fileExtension
@@ -66,7 +73,10 @@ function findFileByRelativePath(
 
   const targetName = segments[segments.length - 1];
   for (const item of currentFolder.items) {
-    if (!("folderName" in item) && formatTemplateFileName(item) === targetName) {
+    if (
+      !("folderName" in item) &&
+      formatTemplateFileName(item) === targetName
+    ) {
       return item;
     }
   }
@@ -79,8 +89,14 @@ const Page = () => {
   const ai = useAISuggestions();
   const [isPreviewVisible, setIsPreviewVisible] = useState(true);
   const [isChatOpen, setIsChatOpen] = useState(false);
-  const { playgroundData, templateData, isLoading, error, saveTemplateData } =
-    usePlayground(id);
+  const {
+    playgroundData,
+    templateData,
+    isLoading,
+    error,
+    reloadPlayground,
+    saveTemplateData,
+  } = usePlayground(id);
   const {
     activeFileId,
     closeAllFiles,
@@ -108,9 +124,14 @@ const Page = () => {
     writeFileSync,
   } = useWebContainer({ templateData });
 
-  const lastSyncedContent = useRef<Map<string, string>>(new Map());
+  const lastSyncedContent = useRef(new Map<string, string>()); // Replace with your key/value types
+
   const syncTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const resetupTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hasAutoOpenedRef = useRef<boolean>(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<number>(0);
+  const [isSyncingGitHub, setIsSyncingGitHub] = useState(false);
+  const [forceContainerResetup, setForceContainerResetup] = useState(false);
 
   const runtimeProfile = useMemo(() => {
     if (!templateData) return null;
@@ -210,6 +231,9 @@ const Page = () => {
       if (syncTimeoutRef.current) {
         clearTimeout(syncTimeoutRef.current);
       }
+      if (resetupTimeoutRef.current) {
+        clearTimeout(resetupTimeoutRef.current);
+      }
     };
   }, []);
 
@@ -259,10 +283,14 @@ const Page = () => {
         }
         const targetPath = getFileRelativePath(activeFile);
         syncTimeoutRef.current = setTimeout(() => {
-          writeFileSync(targetPath, value).catch((err) => {
-            console.warn("WebContainer sync failed:", err);
-          });
-        }, 300);
+          writeFileSync(targetPath, value)
+            .then(() => {
+              setLastSyncedAt(Date.now());
+            })
+            .catch((err) => {
+              console.warn("WebContainer sync failed:", err);
+            });
+        }, 150);
       }
     },
     [
@@ -318,11 +346,11 @@ const Page = () => {
 
         if (writeFileSync) {
           await writeFileSync(filePath, fileToSave.content);
-          
           lastSyncedContent.current.set(fileToSave.id, fileToSave.content);
           if (instance && instance.fs) {
             await instance.fs.writeFile(filePath, fileToSave.content);
           }
+          setLastSyncedAt(Date.now());
         }
 
         await saveTemplateData(updatedTemplateData);
@@ -359,20 +387,87 @@ const Page = () => {
   );
 
   const handleSaveAll = useCallback(async () => {
-    const unsavedFiles = openFiles.filter((f) => f.hasUnsavedChanges);
+  const unsavedFiles = openFiles.filter((f) => f.hasUnsavedChanges);
 
-    if (unsavedFiles.length === 0) {
-      toast.info("No unsaved changes");
-      return;
-    }
+  if (unsavedFiles.length === 0) {
+    toast.info("No unsaved changes");
+    return;
+  }
 
-    try {
-      await Promise.all(unsavedFiles.map((f) => handleSave(f.id)));
-      toast.success(`Saved ${unsavedFiles.length} file(s)`);
-    } catch {
-      toast.error("Failed to save some files");
-    }
-  }, [openFiles, handleSave]);
+  const latestTemplateData = useFileExplorer.getState().templateData;
+  if (!latestTemplateData) {
+    toast.error("Template data is not ready yet");
+    return;
+  }
+
+  const unsavedByKey = new Map<string, TemplateFile>();
+  for (const file of unsavedFiles) {
+    unsavedByKey.set(formatTemplateFileName(file), file);
+  }
+
+  const updatedTemplateData: TemplateFolder = JSON.parse(
+    JSON.stringify(latestTemplateData),
+  );
+
+  const applyAllEdits = (items: TemplateFolder["items"]): TemplateFolder["items"] =>
+    items.map((item) => {
+      if ("folderName" in item) {
+        return { ...item, items: applyAllEdits(item.items) };
+      }
+      const match = unsavedByKey.get(formatTemplateFileName(item));
+      if (match) {
+        return { ...item, content: match.content };
+      }
+      return item;
+    });
+
+  updatedTemplateData.items = applyAllEdits(updatedTemplateData.items);
+
+  try {
+    await Promise.all(
+      unsavedFiles.map(async (file) => {
+        const filePath = findFilePath(file, updatedTemplateData);
+        if (!filePath) return;
+        lastSyncedContent.current.set(file.id, file.content);
+        if (writeFileSync) {
+          await writeFileSync(filePath, file.content);
+        }
+        if (instance?.fs) {
+          await instance.fs.writeFile(filePath, file.content);
+        }
+      }),
+    );
+
+    await saveTemplateData(updatedTemplateData);
+    setTemplateData(updatedTemplateData);
+    setLastSyncedAt(Date.now());
+
+    const savedIds = new Set(unsavedFiles.map((f) => f.id));
+    setOpenFiles(
+      openFiles.map((f) =>
+        savedIds.has(f.id)
+          ? {
+              ...f,
+              originalContent: f.content,
+              hasUnsavedChanges: false,
+            }
+          : f,
+      ),
+    );
+
+    toast.success(`Saved ${unsavedFiles.length} file(s)`);
+  } catch (err) {
+    console.error("Failed to save all files:", err);
+    toast.error("Failed to save some files");
+  }
+}, [
+  openFiles,
+  writeFileSync,
+  instance,
+  saveTemplateData,
+  setTemplateData,
+  setOpenFiles,
+]);
 
   const handleInsertAICode = useCallback(
     (
@@ -411,6 +506,33 @@ const Page = () => {
     },
     [activeFile, handleEditorChange],
   );
+
+  const handleSyncGitHub = useCallback(async () => {
+    if (!id || isSyncingGitHub) return;
+    setIsSyncingGitHub(true);
+    try {
+      const res = await syncGitHubRepositoryById(id);
+      if (!res.success) {
+        toast.error(res.error || "Failed to sync from GitHub");
+        return;
+      }
+      hasAutoOpenedRef.current = false;
+      setOpenFiles([]);
+      setActiveFileId(null);
+      setForceContainerResetup(true);
+      await reloadPlayground?.({ silent: true });
+      setLastSyncedAt(Date.now());
+      toast.success("Pulled latest changes from GitHub");
+    } finally {
+      setIsSyncingGitHub(false);
+      if (resetupTimeoutRef.current) {
+        clearTimeout(resetupTimeoutRef.current);
+      }
+      resetupTimeoutRef.current = setTimeout(() => {
+        setForceContainerResetup(false);
+      }, 500);
+    }
+  }, [id, isSyncingGitHub, reloadPlayground, setOpenFiles, setActiveFileId]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -513,6 +635,22 @@ const Page = () => {
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-3">
+              {Boolean(playgroundData?.isGitHubRepo) && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void handleSyncGitHub()}
+                  disabled={isSyncingGitHub}
+                  className="h-9 gap-1.5 border-amber-400/35 bg-amber-400/10 text-xs font-medium text-amber-300 hover:bg-amber-400/20 hover:text-amber-200"
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${isSyncingGitHub ? "animate-spin" : ""}`}
+                  />
+                  <span>{isSyncingGitHub ? "Syncing..." : "Sync GitHub"}</span>
+                </Button>
+              )}
+
               {/* Save */}
               <div className="group relative inline-flex">
                 <button
@@ -688,7 +826,8 @@ const Page = () => {
                           isLoading={containerLoading}
                           error={containerError}
                           serverUrl={serverUrl}
-                          forceResetup={false}
+                          forceResetup={forceContainerResetup}
+                          lastSyncedAt={lastSyncedAt}
                         />
                       </ResizablePanel>
                     </>

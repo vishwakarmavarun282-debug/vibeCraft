@@ -70,6 +70,7 @@ interface ProjectUser {
 }
 
 type ProjectWithUser = Omit<Project, "user"> & {
+  runtimeLabel?: string | null;
   user?: ProjectUser | null;
 };
 
@@ -530,7 +531,7 @@ export default function ProjectTable({
                         variant="outline"
                         className="border-[#FFD700] bg-[#E93F3F15] text-[#FFD700]"
                       >
-                        {project.template}
+                        {project.runtimeLabel || project.template}
                       </Badge>
                     </TableCell>
 

@@ -414,7 +414,7 @@ const TerminalComponent = forwardRef<TerminalRef, TerminalProps>(
 
     useEffect(() => {
       if (webContainerInstance && term.current) {
-        term.current.writeln("\r\n✅ Connected to WebContainer");
+        term.current.writeln("\r\n✅  Connected to WebContainer");
         writePrompt();
       }
     }, [webContainerInstance, writePrompt]);
