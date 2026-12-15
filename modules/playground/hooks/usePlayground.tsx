@@ -183,10 +183,3 @@ export const usePlayground = (id: string): UsePlaygroundReturn => {
     saveTemplateData,
   };
 };
-/*
-```[cite: 12]
-
-Also make sure `getPlaygroundById` in `modules/playground/actions/index.ts` selects `isGitHubRepo: true` (and `runtimeLabel: true` if added to Prisma) so `playgroundData?.isGitHubRepo` is available on the client in `app/playground/[id]/page.tsx` to show or hide the **Sync GitHub** button[cite: 8, 12].
-
-How would you like to proceed—wiring the **Sync GitHub** button into `app/playground/[id]/page.tsx`, or moving straight to **Step 3: Subfolder-Rooted & Monorepo Repositories**?
-*/

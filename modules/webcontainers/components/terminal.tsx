@@ -16,7 +16,13 @@ import { SearchAddon } from "@xterm/addon-search";
 import "@xterm/xterm/css/xterm.css";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Search, Copy, Trash2, Download } from "lucide-react";
+import {
+  Search,
+  Copy,
+  Trash2,
+  Download,
+  Terminal as TerminalIcon,
+} from "lucide-react";
 import { cn } from "@/lib/utils";
 
 interface TerminalProps {
@@ -32,44 +38,46 @@ export interface TerminalRef {
   focusTerminal: () => void;
 }
 
+// Softer, lower-contrast palette: off-white text instead of pure white,
+// muted ANSI colors, and a brand-yellow cursor/selection.
 const TERMINAL_THEMES = {
   dark: {
-    background: "#09090B",
-    foreground: "#FAFAFA",
-    cursor: "#FAFAFA",
-    cursorAccent: "#09090B",
-    selectionBackground: "#27272A",
-    black: "#18181B",
-    red: "#EF4444",
-    green: "#22C55E",
-    yellow: "#EAB308",
-    blue: "#3B82F6",
-    magenta: "#A855F7",
-    cyan: "#06B6D4",
-    white: "#F4F4F5",
-    brightBlack: "#3F3F46",
-    brightRed: "#F87171",
-    brightGreen: "#4ADE80",
+    background: "#0C0C0E",
+    foreground: "#E4E4E7",
+    cursor: "#FFD700",
+    cursorAccent: "#0C0C0E",
+    selectionBackground: "rgba(255, 215, 0, 0.22)",
+    black: "#3F3F46",
+    red: "#F87171",
+    green: "#4ADE80",
+    yellow: "#FACC15",
+    blue: "#60A5FA",
+    magenta: "#C084FC",
+    cyan: "#22D3EE",
+    white: "#E4E4E7",
+    brightBlack: "#71717A",
+    brightRed: "#FCA5A5",
+    brightGreen: "#86EFAC",
     brightYellow: "#FDE047",
-    brightBlue: "#60A5FA",
-    brightMagenta: "#C084FC",
-    brightCyan: "#22D3EE",
-    brightWhite: "#FFFFFF",
+    brightBlue: "#93C5FD",
+    brightMagenta: "#D8B4FE",
+    brightCyan: "#67E8F9",
+    brightWhite: "#FAFAFA",
   },
   light: {
-    background: "#FFFFFF",
-    foreground: "#18181B",
-    cursor: "#18181B",
-    cursorAccent: "#FFFFFF",
-    selectionBackground: "#E4E4E7",
-    black: "#18181B",
+    background: "#FAFAFA",
+    foreground: "#27272A",
+    cursor: "#CA8A04",
+    cursorAccent: "#FAFAFA",
+    selectionBackground: "rgba(202, 138, 4, 0.22)",
+    black: "#27272A",
     red: "#DC2626",
     green: "#16A34A",
     yellow: "#CA8A04",
     blue: "#2563EB",
     magenta: "#9333EA",
     cyan: "#0891B2",
-    white: "#F4F4F5",
+    white: "#E4E4E7",
     brightBlack: "#71717A",
     brightRed: "#EF4444",
     brightGreen: "#22C55E",
@@ -98,6 +106,7 @@ const TerminalComponent = forwardRef<TerminalRef, TerminalProps>(
     const currentProcess = useRef<WebContainerProcess | null>(null);
 
     const isConnected = Boolean(webContainerInstance);
+    const isDark = theme === "dark";
 
     const writePrompt = useCallback(() => {
       if (term.current) {
@@ -110,7 +119,7 @@ const TerminalComponent = forwardRef<TerminalRef, TerminalProps>(
     const clearTerminal = useCallback(() => {
       if (term.current) {
         term.current.clear();
-        term.current.writeln("🚀 WebContainer Terminal");
+        term.current.writeln("🚀  WebContainer Terminal");
         writePrompt();
       }
     }, [writePrompt]);
@@ -303,9 +312,15 @@ const TerminalComponent = forwardRef<TerminalRef, TerminalProps>(
 
       const terminal = new Terminal({
         cursorBlink: true,
-        fontFamily: '"Fira Code", "JetBrains Mono", "Consolas", monospace',
+        cursorStyle: "bar",
+        cursorWidth: 2,
+        fontFamily:
+          '"Fira Code", "JetBrains Mono", "Cascadia Code", "SF Mono", "Consolas", monospace',
         fontSize: 14,
-        lineHeight: 1.2,
+        // Slightly heavier strokes than the default 400 for easier reading
+        fontWeight: "500",
+        fontWeightBold: "700",
+        lineHeight: 1.35,
         letterSpacing: 0,
         theme: TERMINAL_THEMES[theme],
         allowTransparency: false,
@@ -334,7 +349,7 @@ const TerminalComponent = forwardRef<TerminalRef, TerminalProps>(
         fitAddonInstance.fit();
       }, 100);
 
-      terminal.writeln("🚀 WebContainer Terminal");
+      terminal.writeln("🚀  WebContainer Terminal");
       terminal.writeln("Type 'help' for available commands");
       writePrompt();
 
@@ -419,92 +434,168 @@ const TerminalComponent = forwardRef<TerminalRef, TerminalProps>(
       }
     }, [webContainerInstance, writePrompt]);
 
+    // Shared icon-button look for the toolbar
+    const iconButtonClass = cn(
+      "h-7 w-7 rounded-md p-0 transition-colors",
+      isDark
+        ? "text-zinc-400 hover:bg-white/10 hover:text-zinc-100"
+        : "text-zinc-500 hover:bg-black/5 hover:text-zinc-900",
+    );
+
     return (
       <div
         className={cn(
-          "flex h-full flex-col overflow-hidden rounded-lg border bg-background",
+          "flex h-full flex-col overflow-hidden rounded-xl border shadow-sm",
+          isDark ? "border-white/10" : "border-black/10",
           className,
         )}
+        style={{ background: TERMINAL_THEMES[theme].background }}
       >
-        <div className="flex items-center justify-between border-b bg-muted/50 px-3 py-2">
-          <div className="flex items-center gap-2">
-            <div className="flex gap-1">
-              <div className="h-3 w-3 rounded-full bg-red-500" />
-              <div className="h-3 w-3 rounded-full bg-yellow-500" />
-              <div className="h-3 w-3 rounded-full bg-green-500" />
+        {/* Header */}
+        <div
+          className={cn(
+            "flex h-11 shrink-0 items-center justify-between gap-3 border-b px-3.5",
+            isDark ? "border-white/6 bg-white/3" : "border-black/6 bg-black/2",
+          )}
+        >
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div
+              className={cn(
+                "flex h-6 w-6 shrink-0 items-center justify-center rounded-md",
+                isDark ? "bg-[#FFD700]/10 text-[#FFD700]" : "bg-yellow-600/10 text-yellow-700",
+              )}
+            >
+              <TerminalIcon className="h-3.5 w-3.5" />
             </div>
-            <span className="text-sm font-medium">WebContainer Terminal</span>
-            {isConnected && (
-              <div className="flex items-center gap-1">
-                <div className="h-2 w-2 animate-pulse rounded-full bg-green-500" />
-                <span className="text-xs text-muted-foreground">Connected</span>
-              </div>
-            )}
+            <span
+              className={cn(
+                "truncate text-[13px] font-medium",
+                isDark ? "text-zinc-200" : "text-zinc-800",
+              )}
+            >
+              Terminal
+            </span>
+
+            <span
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium",
+                isConnected
+                  ? isDark
+                    ? "bg-emerald-500/10 text-emerald-400"
+                    : "bg-emerald-600/10 text-emerald-700"
+                  : isDark
+                    ? "bg-white/5 text-zinc-400"
+                    : "bg-black/5 text-zinc-500",
+              )}
+            >
+              <span
+                className={cn(
+                  "h-1.5 w-1.5 rounded-full",
+                  isConnected ? "bg-emerald-400" : "animate-pulse bg-amber-400",
+                )}
+              />
+              {isConnected ? "Connected" : "Connecting..."}
+            </span>
           </div>
 
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-0.5">
             {showSearch && (
               <Input
-                placeholder="Search..."
+                autoFocus
+                placeholder="Search output..."
                 value={searchTerm}
                 onChange={(e) => {
                   setSearchTerm(e.target.value);
                   searchInTerminal(e.target.value);
                 }}
-                className="h-6 w-32 text-xs"
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") searchInTerminal(searchTerm);
+                  if (e.key === "Escape") setShowSearch(false);
+                }}
+                className={cn(
+                  "mr-1 h-7 w-44 rounded-md border-0 px-2.5 text-xs shadow-none focus-visible:ring-1 focus-visible:ring-[#FFD700]/50",
+                  isDark
+                    ? "bg-white/5 text-zinc-200 placeholder:text-zinc-500"
+                    : "bg-black/5 text-zinc-800 placeholder:text-zinc-500",
+                )}
               />
             )}
 
             <Button
               type="button"
               variant="ghost"
-              size="sm"
+              size="icon"
               onClick={() => setShowSearch((prev) => !prev)}
               aria-label="Toggle terminal search"
-              className="h-6 w-6 p-0"
+              aria-pressed={showSearch}
+              className={cn(
+                iconButtonClass,
+                showSearch && (isDark ? "bg-white/10 text-[#FFD700]" : "bg-black/5 text-yellow-700"),
+              )}
             >
-              <Search className="h-3 w-3" />
+              <Search className="h-3.5 w-3.5" />
             </Button>
 
             <Button
               type="button"
               variant="ghost"
-              size="sm"
+              size="icon"
               onClick={copyTerminalContent}
               aria-label="Copy selected terminal output"
-              className="h-6 w-6 p-0"
+              className={iconButtonClass}
             >
-              <Copy className="h-3 w-3" />
+              <Copy className="h-3.5 w-3.5" />
             </Button>
 
             <Button
               type="button"
               variant="ghost"
-              size="sm"
+              size="icon"
               onClick={downloadTerminalLog}
               aria-label="Download terminal log"
-              className="h-6 w-6 p-0"
+              className={iconButtonClass}
             >
-              <Download className="h-3 w-3" />
+              <Download className="h-3.5 w-3.5" />
             </Button>
+
+            <div
+              className={cn(
+                "mx-1 h-4 w-px",
+                isDark ? "bg-white/10" : "bg-black/10",
+              )}
+            />
 
             <Button
               type="button"
               variant="ghost"
-              size="sm"
+              size="icon"
               onClick={clearTerminal}
               aria-label="Clear terminal"
-              className="h-6 w-6 p-0"
+              className={cn(
+                iconButtonClass,
+                "hover:bg-red-500/10 hover:text-red-400",
+              )}
             >
-              <Trash2 className="h-3 w-3" />
+              <Trash2 className="h-3.5 w-3.5" />
             </Button>
           </div>
         </div>
 
+        {/* Terminal surface */}
         <div className="relative flex-1">
           <div
             ref={terminalRef}
-            className="absolute inset-0 p-2"
+            className={cn(
+              "absolute inset-0 px-3.5 py-3",
+              // Slim, unobtrusive scrollbar
+              "[&_.xterm-viewport]:scrollbar-thin",
+              "[&_.xterm-viewport::-webkit-scrollbar]:w-2",
+              "[&_.xterm-viewport::-webkit-scrollbar-track]:bg-transparent",
+              "[&_.xterm-viewport::-webkit-scrollbar-thumb]:rounded-full",
+              isDark
+                ? "[&_.xterm-viewport]:[scrollbar-color:rgba(255,255,255,0.15)_transparent] [&_.xterm-viewport::-webkit-scrollbar-thumb]:bg-white/15 hover:[&_.xterm-viewport::-webkit-scrollbar-thumb]:bg-white/25"
+                : "[&_.xterm-viewport]:[scrollbar-color:rgba(0,0,0,0.2)_transparent] [&_.xterm-viewport::-webkit-scrollbar-thumb]:bg-black/20 hover:[&_.xterm-viewport::-webkit-scrollbar-thumb]:bg-black/30",
+            )}
             style={{
               background: TERMINAL_THEMES[theme].background,
             }}

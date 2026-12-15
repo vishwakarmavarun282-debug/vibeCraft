@@ -132,10 +132,16 @@ const Page = () => {
   const [lastSyncedAt, setLastSyncedAt] = useState<number>(0);
   const [isSyncingGitHub, setIsSyncingGitHub] = useState(false);
   const [forceContainerResetup, setForceContainerResetup] = useState(false);
+  
+  const templateHint = playgroundData?.isGitHubRepo
+    ? undefined
+    : typeof playgroundData?.template === "string"
+      ? playgroundData.template
+      : undefined;
 
   const runtimeProfile = useMemo(() => {
     if (!templateData) return null;
-    return detectProjectRuntime(templateData);
+    return detectProjectRuntime(templateData , templateHint);
   }, [templateData]);
 
   useEffect(() => {

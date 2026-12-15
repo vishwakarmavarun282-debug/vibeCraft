@@ -33,6 +33,7 @@ interface WebContainerPreviewProps {
   writeFileSync?: (path: string, content: string) => Promise<void>;
   forceResetup?: boolean;
   lastSyncedAt?: number;
+  templateKey?: string;
 }
 
 const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
@@ -43,6 +44,7 @@ const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
   serverUrl,
   forceResetup = false,
   lastSyncedAt = 0,
+  templateKey,
 }) => {
   const [readyUrl, setReadyUrl] = useState<string>("");
   const [currentStep, setCurrentStep] = useState<number>(0);
@@ -59,8 +61,8 @@ const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
   const prevForceResetupRef = useRef<boolean>(forceResetup);
 
   const runtimeProfile = useMemo(
-    () => detectProjectRuntime(templateData),
-    [templateData],
+    () => detectProjectRuntime(templateData, templateKey),
+    [templateData, templateKey],
   );
 
   const projectKey = useMemo(() => {
@@ -73,8 +75,8 @@ const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
             : `f:${item.filename}`,
       )
       .join("|");
-    return `${templateData.folderName}::${topNames}`;
-  }, [templateData]);
+    return `${templateData.folderName}::${templateKey ?? ""}::${topNames}`;
+  }, [templateData, templateKey]);
 
   const previewUrl = readyUrl || serverUrl || "";
 
@@ -119,7 +121,7 @@ const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
           setReadyUrl(url);
           setCurrentStep(4);
           setIsSetupComplete(true);
-          writeLog(`\r\n🌐 Server ready at ${url}\r\n`);
+          writeLog(`\r\n🌐  Server ready at ${url}\r\n`);
         });
       }
 
@@ -181,7 +183,7 @@ const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
         return;
       }
 
-      // Node Web App (React, Vite, Next.js, Vue, Angular, Express, Hono)
+      // Node Web App (React, Vite, Next.js, Vue, Angular, Express, Hono, Plain JS/TS with start script)
       const scriptName = runtimeProfile.startScript!;
 
       // Step 3: Install dependencies

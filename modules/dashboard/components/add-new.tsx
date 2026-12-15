@@ -5,7 +5,6 @@ import { Plus } from "lucide-react";
 import Image from "next/image";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import React from "react";
 import TemplateSelectionModal from "./template-selection-modal";
 import { createPlayground } from "../actions";
 import { toast } from "sonner";
@@ -15,7 +14,7 @@ const AddNewButton = () => {
   const [selectTemplate , setSelectedTemplate] = useState<
   {
     title: string;
-    template:"REACT" | "NEXTJS" | "EXPRESS" | "VUE" | "HONO" | "ANGULAR";
+    template:"REACT" | "NEXTJS" | "EXPRESS" | "VUE" | "HONO" | "ANGULAR" | "PLAIN_JS" | "PLAIN_TS" | "STATIC";
     description?:string;
   } | null>(null);
 
@@ -23,7 +22,7 @@ const router = useRouter()
 
 const handleSubmit = async(data:{
   title:string;
-  template: "REACT" | "NEXTJS" | "EXPRESS" | "VUE" | "HONO" | "ANGULAR";
+  template: "REACT" | "NEXTJS" | "EXPRESS" | "VUE" | "HONO" | "ANGULAR" | "PLAIN_JS" | "PLAIN_TS" | "STATIC";
   description?: string;
 }) => {
   setSelectedTemplate(data);

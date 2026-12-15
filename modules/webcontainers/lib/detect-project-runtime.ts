@@ -10,6 +10,17 @@ export type ProjectRuntimeMode =
   | "node-cli"
   | "unsupported-runtime";
 
+export type KnownTemplateKey =
+  | "REACT"
+  | "NEXTJS"
+  | "EXPRESS"
+  | "VUE"
+  | "HONO"
+  | "ANGULAR"
+  | "PLAIN_JS"
+  | "PLAIN_TS"
+  | "STATIC";
+
 export interface ProjectRuntimeProfile {
   mode: ProjectRuntimeMode;
   frameworkLabel: string;
@@ -31,7 +42,7 @@ function collectFiles(
   prefix = "",
   out: Array<{ path: string; content: string }> = [],
 ): Array<{ path: string; content: string }> {
-  for (const item of folder.items) {
+  for (const item of folder.items as TemplateItem[]) {
     if ("folderName" in item) {
       const nextPrefix = prefix
         ? `${prefix}/${item.folderName}`
@@ -59,7 +70,9 @@ const PREFERRED_ENTRY_FILES = [
   "app/page.tsx",
   "pages/index.tsx",
   "index.html",
+  "src/index.ts",
   "index.ts",
+  "src/index.js",
   "index.js",
   "main.py",
   "app.py",
@@ -68,31 +81,68 @@ const PREFERRED_ENTRY_FILES = [
   "package.json",
 ];
 
-export function detectProjectRuntime(
-  templateData: TemplateFolder,
-): ProjectRuntimeProfile {
-  const files = collectFiles(templateData);
-  const byLowerPath = new Map(
-    files.map((f) => [f.path.toLowerCase(), f]),
-  );
+function pickEntryFile(
+  byLowerPath: Map<string, { path: string; content: string }>,
+  files: Array<{ path: string; content: string }>,
+  templateHint?: string,
+): string | null {
+  if (templateHint === "STATIC") {
+    const htmlMatch = byLowerPath.get("index.html");
+    if (htmlMatch) return htmlMatch.path;
+  }
 
-  // Pick a sensible initial file to open automatically in the editor
-  let entryFilePath: string | null = null;
+  if (templateHint === "PLAIN_TS") {
+    for (const candidate of ["src/index.ts", "index.ts", "src/main.ts"]) {
+      const match = byLowerPath.get(candidate.toLowerCase());
+      if (match) return match.path;
+    }
+  }
+
+  if (templateHint === "PLAIN_JS") {
+    for (const candidate of ["src/index.js", "index.js", "src/main.js"]) {
+      const match = byLowerPath.get(candidate.toLowerCase());
+      if (match) return match.path;
+    }
+  }
+
   for (const candidate of PREFERRED_ENTRY_FILES) {
     const match = byLowerPath.get(candidate.toLowerCase());
     if (match) {
-      entryFilePath = match.path;
-      break;
+      return match.path;
     }
   }
-  if (!entryFilePath && files.length > 0) {
-    entryFilePath = files[0].path;
-  }
 
+  return files.length > 0 ? files[0].path : null;
+}
+
+export function detectProjectRuntime(
+  templateData: TemplateFolder,
+  templateHint?: KnownTemplateKey | string,
+): ProjectRuntimeProfile {
+  const files = collectFiles(templateData);
+  const byLowerPath = new Map(files.map((f) => [f.path.toLowerCase(), f]));
+  const lowerPaths = [...byLowerPath.keys()];
+
+  const entryFilePath = pickEntryFile(byLowerPath, files, templateHint);
   const rootPkg = byLowerPath.get("package.json");
   const rootHtml = byLowerPath.get("index.html");
 
-  // 1. Node / JS / TS project with root package.json
+  // 1. Explicit STATIC template or HTML/CSS/JS project without package.json
+  if (templateHint === "STATIC" || (!rootPkg && rootHtml)) {
+    return {
+      mode: "static-html",
+      frameworkLabel: "STATIC",
+      startScript: null,
+      hasPackageJson: Boolean(rootPkg),
+      hasRootIndexHtml: Boolean(rootHtml),
+      entryFilePath,
+      reason: !rootHtml
+        ? "Static project has no root index.html yet. Add an index.html file to preview in the browser."
+        : undefined,
+    };
+  }
+
+  // 2. Node / JS / TS project with root package.json
   if (rootPkg) {
     try {
       const parsed = JSON.parse(rootPkg.content) as {
@@ -117,7 +167,16 @@ export function detectProjectRuntime(
               ? "preview"
               : null;
 
-      let frameworkLabel = "Node.js / JavaScript";
+      const hasTypeScript =
+        Boolean(deps.typescript) ||
+        Boolean(byLowerPath.get("tsconfig.json")) ||
+        lowerPaths.some((p) => p.endsWith(".ts") || p.endsWith(".tsx"));
+
+      let frameworkLabel =
+        templateHint === "PLAIN_TS" || hasTypeScript
+          ? "Plain TypeScript"
+          : "Plain JavaScript";
+
       if (deps.next) frameworkLabel = "Next.js";
       else if (deps.vite) frameworkLabel = "Vite";
       else if (deps["react-scripts"] || deps.react) frameworkLabel = "React";
@@ -126,6 +185,8 @@ export function detectProjectRuntime(
       else if (deps.svelte) frameworkLabel = "Svelte";
       else if (deps.express || deps.hono || deps.fastify) {
         frameworkLabel = "Node Server / API";
+      } else if (templateHint === "PLAIN_JS") {
+        frameworkLabel = "Plain JavaScript";
       }
 
       if (startScript) {
@@ -147,12 +208,15 @@ export function detectProjectRuntime(
         hasRootIndexHtml: Boolean(rootHtml),
         entryFilePath,
         reason:
-          'This repository has a package.json without a "dev", "start", or "serve" web server script. You can edit files and run custom commands in the terminal below.',
+          'This project has a package.json without a "dev", "start", "serve", or "preview" script. You can edit files and run commands directly in the terminal.',
       };
     } catch {
       return {
         mode: "node-cli",
-        frameworkLabel: "JavaScript (Invalid package.json)",
+        frameworkLabel:
+          templateHint === "PLAIN_TS"
+            ? "Plain TypeScript (Invalid package.json)"
+            : "JavaScript (Invalid package.json)",
         startScript: null,
         hasPackageJson: true,
         hasRootIndexHtml: Boolean(rootHtml),
@@ -163,20 +227,34 @@ export function detectProjectRuntime(
     }
   }
 
-  // 2. Static HTML / CSS / JS repository
-  if (rootHtml) {
+  // 3. Standalone Plain TS / Plain JS files without package.json or root index.html
+  if (templateHint === "PLAIN_TS" || lowerPaths.some((p) => p.endsWith(".ts"))) {
     return {
-      mode: "static-html",
-      frameworkLabel: "WEB-STARTER-KIT",
+      mode: "node-cli",
+      frameworkLabel: "Plain TypeScript",
       startScript: null,
       hasPackageJson: false,
-      hasRootIndexHtml: true,
+      hasRootIndexHtml: Boolean(rootHtml),
       entryFilePath,
+      reason:
+        "Plain TypeScript project detected. Run your TypeScript file or add a package.json script to execute it in the terminal.",
     };
   }
 
-  // 3. Non-Node / Backend / Systems / Docs repository (Python, Go, Rust, Java, C++, etc.)
-  const lowerPaths = [...byLowerPath.keys()];
+  if (templateHint === "PLAIN_JS" || lowerPaths.some((p) => p.endsWith(".js"))) {
+    return {
+      mode: "node-cli",
+      frameworkLabel: "Plain JavaScript",
+      startScript: null,
+      hasPackageJson: false,
+      hasRootIndexHtml: Boolean(rootHtml),
+      entryFilePath,
+      reason:
+        'Plain JavaScript project detected. Run "node <file>.js" in the terminal or add a start script in package.json.',
+    };
+  }
+
+  // 4. Non-Node / Backend / Systems / Docs repository
   let frameworkLabel = "Non-Web / Custom Repository";
   if (
     lowerPaths.some(

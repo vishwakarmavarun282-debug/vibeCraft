@@ -71,6 +71,9 @@ enum Templates {
   VUE
   HONO
   ANGULAR
+  PLAIN_JS
+  PLAIN_TS
+  STATIC
 }
 
 model Playground {
