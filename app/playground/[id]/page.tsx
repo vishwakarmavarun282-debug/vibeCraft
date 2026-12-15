@@ -40,7 +40,7 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import PlaygroundEditor from "@/modules/playground/components/playground-editor";
 import { useWebContainer } from "@/modules/webcontainers/hooks/useWebContainer";
-import WebContainerPreview from "@/modules/webcontainers/components/webcontainer-preview";
+import WebContainerPreview  from "@/modules/webcontainers/components/webcontainer-preview";
 import { detectProjectRuntime } from "@/modules/webcontainers/lib/detect-project-runtime";
 import LoadingStep from "@/components/ui/loader";
 import { findFilePath } from "@/modules/playground/lib";
@@ -142,7 +142,18 @@ const Page = () => {
   const runtimeProfile = useMemo(() => {
     if (!templateData) return null;
     return detectProjectRuntime(templateData , templateHint);
-  }, [templateData]);
+  }, [templateData , templateHint]);
+
+  useEffect(() => {
+    if (!playgroundData) return;
+
+    const isPlainJsOrTs =
+      !playgroundData.isGitHubRepo &&
+      (playgroundData.template === "PLAIN_JS" ||
+        playgroundData.template === "PLAIN_TS");
+
+    // setIsPreviewVisible(!isPlainJsOrTs);
+  }, [playgroundData?.id, playgroundData?.isGitHubRepo, playgroundData?.template]);
 
   useEffect(() => {
     hasAutoOpenedRef.current = false;
@@ -155,7 +166,7 @@ const Page = () => {
 
     if (!hasAutoOpenedRef.current && openFiles.length === 0) {
       hasAutoOpenedRef.current = true;
-      const detected = detectProjectRuntime(templateData);
+      const detected = detectProjectRuntime(templateData , templateHint);
       if (detected.entryFilePath) {
         const entryFile = findFileByRelativePath(
           templateData,
@@ -834,6 +845,7 @@ const Page = () => {
                           serverUrl={serverUrl}
                           forceResetup={forceContainerResetup}
                           lastSyncedAt={lastSyncedAt}
+                          templateKey={templateHint}
                         />
                       </ResizablePanel>
                     </>

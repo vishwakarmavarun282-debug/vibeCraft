@@ -300,6 +300,9 @@ const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
     { id: 4, label: "Starting preview server" },
   ];
 
+  const isTerminalOnlyTemplate =
+    templateKey === "PLAIN_JS" || templateKey === "PLAIN_TS";
+
   const isNonBrowserPreview =
     runtimeProfile.mode === "unsupported-runtime" ||
     runtimeProfile.mode === "node-cli";
@@ -307,173 +310,193 @@ const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
   return (
     <div className="flex h-full min-h-0 w-full flex-col bg-background">
       <ResizablePanelGroup
-        key={isTerminalExpanded ? "terminal-expanded" : "terminal-normal"}
+        key={
+          isTerminalOnlyTemplate
+            ? "terminal-only"
+            : isTerminalExpanded
+              ? "terminal-expanded"
+              : "terminal-normal"
+        }
         orientation="vertical"
         className="h-full min-h-0 w-full"
       >
-        <ResizablePanel
-          defaultSize={isTerminalExpanded ? 15 : 68}
-          minSize={10}
-          className="min-h-0"
-        >
-          <div className="flex h-full min-h-0 flex-col">
-            {error || setupError ? (
-              <div className="flex h-full items-center justify-center p-4">
-                <div className="w-full max-w-md space-y-4 rounded-lg border border-red-500/30 bg-red-950/20 p-6 text-red-400">
-                  <div className="flex items-center gap-2">
-                    <XCircle className="h-5 w-5 shrink-0" />
-                    <h3 className="font-semibold">Preview Error</h3>
-                  </div>
-                  <p className="text-xs leading-relaxed">
-                    {error || setupError}
-                  </p>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={handleRestart}
-                  >
-                    <RefreshCw className="mr-2 h-3.5 w-3.5" />
-                    Retry Setup
-                  </Button>
-                </div>
-              </div>
-            ) : isNonBrowserPreview && isSetupComplete ? (
-              <div className="flex h-full items-center justify-center p-6">
-                <div className="w-full max-w-md space-y-3 rounded-xl border bg-card p-6 text-center shadow-sm">
-                  <Info className="mx-auto h-8 w-8 text-amber-400" />
-                  <h3 className="text-base font-semibold">
-                    {runtimeProfile.frameworkLabel}
-                  </h3>
-                  <p className="text-xs leading-relaxed text-muted-foreground">
-                    {runtimeProfile.reason}
-                  </p>
-                </div>
-              </div>
-            ) : !previewUrl || !isSetupComplete ? (
-              <div className="flex h-full items-center justify-center p-4">
-                <div className="w-full max-w-md rounded-lg border bg-card p-5 shadow-sm">
-                  <div className="mb-3 flex items-center justify-between text-xs text-muted-foreground">
-                    <span>{runtimeProfile.frameworkLabel}</span>
-                    <span>
-                      Step {Math.min(currentStep, totalSteps)} of {totalSteps}
-                    </span>
-                  </div>
-                  <Progress
-                    value={(currentStep / totalSteps) * 100}
-                    className="mb-4 h-2"
-                  />
-                  <div className="space-y-3">
-                    {steps.map((step) => {
-                      const done = step.id < currentStep || isSetupComplete;
-                      const active =
-                        step.id === currentStep && !isSetupComplete;
-                      return (
-                        <div key={step.id} className="flex items-center gap-3">
-                          {done ? (
-                            <CheckCircle className="h-4 w-4 shrink-0 text-emerald-500" />
-                          ) : active ? (
-                            <Loader2 className="h-4 w-4 shrink-0 animate-spin text-amber-400" />
-                          ) : (
-                            <div className="h-4 w-4 shrink-0 rounded-full border border-muted-foreground/40" />
-                          )}
-                          <span
-                            className={`text-xs font-medium ${
-                              done
-                                ? "text-emerald-400"
-                                : active
-                                  ? "text-amber-300"
-                                  : "text-muted-foreground"
-                            }`}
-                          >
-                            {step.label}
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-            ) : (
+        {!isTerminalOnlyTemplate && (
+          <>
+            <ResizablePanel
+              defaultSize={isTerminalExpanded ? 15 : 68}
+              minSize={10}
+              className="min-h-0"
+            >
               <div className="flex h-full min-h-0 flex-col">
-                <div className="flex h-8 shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-zinc-950/70 px-2.5">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-400">
-                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                      Live
-                    </span>
-                    <span
-                      title={previewUrl}
-                      className="truncate font-mono text-[11px] text-muted-foreground/70"
-                    >
-                      localhost:3000
-                    </span>
+                {error || setupError ? (
+                  <div className="flex h-full items-center justify-center p-4">
+                    <div className="w-full max-w-md space-y-4 rounded-lg border border-red-500/30 bg-red-950/20 p-6 text-red-400">
+                      <div className="flex items-center gap-2">
+                        <XCircle className="h-5 w-5 shrink-0" />
+                        <h3 className="font-semibold">Preview Error</h3>
+                      </div>
+                      <p className="text-xs leading-relaxed">
+                        {error || setupError}
+                      </p>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={handleRestart}
+                      >
+                        <RefreshCw className="mr-2 h-3.5 w-3.5" />
+                        Retry Setup
+                      </Button>
+                    </div>
                   </div>
-                  <div className="flex shrink-0 items-center gap-1">
-                    <Button
-                      type="button"
-                      size="icon"
-                      variant="ghost"
-                      onClick={handleRestart}
-                      title="Restart preview server"
-                      aria-label="Restart preview server"
-                      className="h-6 w-6 text-muted-foreground hover:text-foreground"
-                    >
-                      <RefreshCw className="h-3.5 w-3.5" />
-                    </Button>
-                    <a
-                      href={previewUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      title="Open preview in new tab"
-                      aria-label="Open preview in new tab"
-                      className="inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-                    >
-                      <ExternalLink className="h-3.5 w-3.5" />
-                    </a>
+                ) : isNonBrowserPreview && isSetupComplete ? (
+                  <div className="flex h-full items-center justify-center p-6">
+                    <div className="w-full max-w-md space-y-3 rounded-xl border bg-card p-6 text-center shadow-sm">
+                      <Info className="mx-auto h-8 w-8 text-amber-400" />
+                      <h3 className="text-base font-semibold">
+                        {runtimeProfile.frameworkLabel}
+                      </h3>
+                      <p className="text-xs leading-relaxed text-muted-foreground">
+                        {runtimeProfile.reason}
+                      </p>
+                    </div>
                   </div>
-                </div>
-                <iframe
-                  key={iframeKey}
-                  src={previewUrl}
-                  className="h-full w-full flex-1 border-0"
-                  title="WebContainer Preview"
-                />
+                ) : !previewUrl || !isSetupComplete ? (
+                  <div className="flex h-full items-center justify-center p-4">
+                    <div className="w-full max-w-md rounded-lg border bg-card p-5 shadow-sm">
+                      <div className="mb-3 flex items-center justify-between text-xs text-muted-foreground">
+                        <span>{runtimeProfile.frameworkLabel}</span>
+                        <span>
+                          Step {Math.min(currentStep, totalSteps)} of{" "}
+                          {totalSteps}
+                        </span>
+                      </div>
+                      <Progress
+                        value={(currentStep / totalSteps) * 100}
+                        className="mb-4 h-2"
+                      />
+                      <div className="space-y-3">
+                        {steps.map((step) => {
+                          const done = step.id < currentStep || isSetupComplete;
+                          const active =
+                            step.id === currentStep && !isSetupComplete;
+                          return (
+                            <div
+                              key={step.id}
+                              className="flex items-center gap-3"
+                            >
+                              {done ? (
+                                <CheckCircle className="h-4 w-4 shrink-0 text-emerald-500" />
+                              ) : active ? (
+                                <Loader2 className="h-4 w-4 shrink-0 animate-spin text-amber-400" />
+                              ) : (
+                                <div className="h-4 w-4 shrink-0 rounded-full border border-muted-foreground/40" />
+                              )}
+                              <span
+                                className={`text-xs font-medium ${
+                                  done
+                                    ? "text-emerald-400"
+                                    : active
+                                      ? "text-amber-300"
+                                      : "text-muted-foreground"
+                                }`}
+                              >
+                                {step.label}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex h-full min-h-0 flex-col">
+                    <div className="flex h-8 shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-zinc-950/70 px-2.5">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-400">
+                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                          Live
+                        </span>
+                        <span
+                          title={previewUrl}
+                          className="truncate font-mono text-[11px] text-muted-foreground/70"
+                        >
+                          localhost:3000
+                        </span>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="ghost"
+                          onClick={handleRestart}
+                          title="Restart preview server"
+                          aria-label="Restart preview server"
+                          className="h-6 w-6 text-muted-foreground hover:text-foreground"
+                        >
+                          <RefreshCw className="h-3.5 w-3.5" />
+                        </Button>
+                        <a
+                          href={previewUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          title="Open preview in new tab"
+                          aria-label="Open preview in new tab"
+                          className="inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" />
+                        </a>
+                      </div>
+                    </div>
+                    <iframe
+                      key={iframeKey}
+                      src={previewUrl}
+                      className="h-full w-full flex-1 border-0"
+                      title="WebContainer Preview"
+                    />
+                  </div>
+                )}
               </div>
-            )}
-          </div>
-        </ResizablePanel>
+            </ResizablePanel>
 
-        <ResizableHandle withHandle />
+            <ResizableHandle withHandle />
+          </>
+        )}
 
         <ResizablePanel
-          defaultSize={isTerminalExpanded ? 85 : 32}
+          defaultSize={
+            isTerminalOnlyTemplate ? 100 : isTerminalExpanded ? 85 : 32
+          }
           minSize={15}
           className="min-h-0"
         >
           <div className="relative flex h-full min-h-0 flex-col border-t border-border">
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              onClick={() => setIsTerminalExpanded((prev) => !prev)}
-              title={
-                isTerminalExpanded ? "Restore terminal size" : "Expand terminal"
-              }
-              className="absolute right-36 top-1.5 z-10 h-6 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
-            >
-              {isTerminalExpanded ? (
-                <>
-                  <ChevronDown className="h-3.5 w-3.5" />
-                  Restore
-                </>
-              ) : (
-                <>
-                  <ChevronUp className="h-3.5 w-3.5" />
-                  Expand
-                </>
-              )}
-            </Button>
+            {!isTerminalOnlyTemplate && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => setIsTerminalExpanded((prev) => !prev)}
+                title={
+                  isTerminalExpanded
+                    ? "Restore terminal size"
+                    : "Expand terminal"
+                }
+                className="absolute right-36 top-1.5 z-10 h-6 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
+              >
+                {isTerminalExpanded ? (
+                  <>
+                    <ChevronDown className="h-3.5 w-3.5" />
+                    Restore
+                  </>
+                ) : (
+                  <>
+                    <ChevronUp className="h-3.5 w-3.5" />
+                    Expand
+                  </>
+                )}
+              </Button>
+            )}
 
             <TerminalComponent
               ref={terminalRef}

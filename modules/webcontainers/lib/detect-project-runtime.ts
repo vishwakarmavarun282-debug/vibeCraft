@@ -187,9 +187,28 @@ export function detectProjectRuntime(
         frameworkLabel = "Node Server / API";
       } else if (templateHint === "PLAIN_JS") {
         frameworkLabel = "Plain JavaScript";
+      } else if (templateHint === "PLAIN_TS") {
+        frameworkLabel = "Plain TypeScript";
       }
 
-      if (startScript) {
+      const isTerminalOnlyTemplate =
+        templateHint === "PLAIN_JS" || templateHint === "PLAIN_TS";
+
+      const isBrowserOrServerFramework = Boolean(
+        deps.next ||
+          deps.vite ||
+          deps["react-scripts"] ||
+          deps.react ||
+          deps.vue ||
+          deps.nuxt ||
+          deps["@angular/core"] ||
+          deps.svelte ||
+          deps.express ||
+          deps.hono ||
+          deps.fastify,
+      );
+
+      if (startScript && !isTerminalOnlyTemplate && isBrowserOrServerFramework) {
         return {
           mode: "node-web-app",
           frameworkLabel,
@@ -207,8 +226,9 @@ export function detectProjectRuntime(
         hasPackageJson: true,
         hasRootIndexHtml: Boolean(rootHtml),
         entryFilePath,
-        reason:
-          'This project has a package.json without a "dev", "start", "serve", or "preview" script. You can edit files and run commands directly in the terminal.',
+        reason: isTerminalOnlyTemplate
+          ? `${frameworkLabel} project runs in the terminal. Edit your files and run commands directly in the terminal.`
+          : 'This project has a package.json without a "dev", "start", "serve", or "preview" script. You can edit files and run commands directly in the terminal.',
       };
     } catch {
       return {

@@ -8,6 +8,7 @@ import { getPlaygroundById, SaveUpdatedCode } from "../actions";
 interface PlaygroundData {
   id: string;
   title?: string;
+  template?: string | null;
   isGitHubRepo?: boolean;
   runtimeLabel?: string | null;
   [key: string]: unknown;
@@ -124,6 +125,18 @@ export const usePlayground = (id: string): UsePlaygroundReturn => {
         if (!res.ok) throw new Error(`Failed to load template: ${res.status}`);
 
         const templatesRes = await res.json();
+
+        if (
+          typeof templatesRes?.template === "string" &&
+          templatesRes.template.length > 0
+        ) {
+          setPlaygroundData((prev) =>
+            prev
+              ? { ...prev, template: prev.template ?? templatesRes.template }
+              : prev,
+          );
+        }
+
         if (
           templatesRes.templateJson &&
           Array.isArray(templatesRes.template)
