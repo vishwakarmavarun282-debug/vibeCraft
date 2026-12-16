@@ -36,6 +36,7 @@ export interface TerminalRef {
   writeToTerminal: (data: string) => void;
   clearTerminal: () => void;
   focusTerminal: () => void;
+  runCommand: (command: string) => Promise<void>;
 }
 
 // Softer, lower-contrast palette: off-white text instead of pure white,
@@ -124,21 +125,6 @@ const TerminalComponent = forwardRef<TerminalRef, TerminalProps>(
       }
     }, [writePrompt]);
 
-    useImperativeHandle(
-      ref,
-      () => ({
-        writeToTerminal: (data: string) => {
-          term.current?.write(data);
-        },
-        clearTerminal: () => {
-          clearTerminal();
-        },
-        focusTerminal: () => {
-          term.current?.focus();
-        },
-      }),
-      [clearTerminal],
-    );
 
     const executeCommand = useCallback(
       async (command: string) => {
@@ -215,6 +201,29 @@ const TerminalComponent = forwardRef<TerminalRef, TerminalProps>(
       },
       [webContainerInstance, writePrompt],
     );
+
+    useImperativeHandle(
+  ref,
+  () => ({
+    writeToTerminal: (data: string) => {
+      term.current?.write(data);
+    },
+    clearTerminal: () => {
+      clearTerminal();
+    },
+    focusTerminal: () => {
+      term.current?.focus();
+    },
+    runCommand: async (command: string) => {
+      if (!term.current) return;
+      currentLine.current = "";
+      cursorPosition.current = 0;
+      term.current.write(`\r$ ${command}`);
+      await executeCommand(command);
+    },
+  }),
+  [clearTerminal, executeCommand],
+);
 
     const handleTerminalInput = useCallback(
       (data: string) => {

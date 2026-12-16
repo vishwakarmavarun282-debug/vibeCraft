@@ -1,12 +1,12 @@
 {
-  "name": "typescript-starter",
+  "name": "plain-ts-playground",
+  "version": "1.0.0",
   "private": true,
   "scripts": {
-    "start": "tsx index.ts",
-    "dev": "tsx watch index.ts"
+    "start": "node --experimental-strip-types index.ts || npx tsx index.ts"
   },
   "devDependencies": {
-    "tsx": "^4.23.0"
-  },
-  "dependencies": {}
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0"
+  }
 }

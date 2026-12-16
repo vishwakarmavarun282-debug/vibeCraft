@@ -34,6 +34,9 @@ interface WebContainerPreviewProps {
   forceResetup?: boolean;
   lastSyncedAt?: number;
   templateKey?: string;
+  runCommandRef?: React.MutableRefObject<
+    ((command: string) => Promise<void>) | null
+  >;
 }
 
 const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
@@ -45,6 +48,7 @@ const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
   forceResetup = false,
   lastSyncedAt = 0,
   templateKey,
+  runCommandRef,
 }) => {
   const [readyUrl, setReadyUrl] = useState<string>("");
   const [currentStep, setCurrentStep] = useState<number>(0);
@@ -83,6 +87,16 @@ const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
   const writeLog = useCallback((msg: string) => {
     terminalRef.current?.writeToTerminal(msg);
   }, []);
+
+  useEffect(() => {
+    if (!runCommandRef) return;
+    runCommandRef.current = terminalRef.current?.runCommand ?? null;
+    return () => {
+      if (runCommandRef) {
+        runCommandRef.current = null;
+      }
+    };
+  }, [runCommandRef, instance]);
 
   const clearContainerRoot = useCallback(async (wc: WebContainer) => {
     try {
@@ -260,6 +274,12 @@ const WebContainerPreview: React.FC<WebContainerPreviewProps> = ({
     activeProjectKeyRef.current = projectKey;
     void runSetup();
   }, [instance, templateData, projectKey, runSetup]);
+
+  useEffect(() => {
+    if (runCommandRef && terminalRef.current?.runCommand) {
+      runCommandRef.current = terminalRef.current.runCommand;
+    }
+  }, [runCommandRef, instance, isSetupComplete]);
 
   // Refresh iframe automatically when static HTML/CSS/JS files are written to WebContainer
   useEffect(() => {

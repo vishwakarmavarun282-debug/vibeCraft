@@ -1,6 +1,10 @@
-// Import stylesheets
-import './style.css';
+type Greeting = {
+  message: string;
+  target: string;
+};
 
-// Write TypeScript code!
-const appDiv: HTMLElement = document.getElementById('app');
-appDiv.innerHTML = `<h1>TypeScript Starter</h1>`;
+const greet = ({ message, target }: Greeting): string => {
+  return `${message}, ${target}!`;
+};
+
+console.log(greet({ message: "Hello", target: "Plain TypeScript" }));

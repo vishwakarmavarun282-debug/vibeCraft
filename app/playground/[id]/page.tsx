@@ -40,7 +40,7 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import PlaygroundEditor from "@/modules/playground/components/playground-editor";
 import { useWebContainer } from "@/modules/webcontainers/hooks/useWebContainer";
-import WebContainerPreview  from "@/modules/webcontainers/components/webcontainer-preview";
+import WebContainerPreview from "@/modules/webcontainers/components/webcontainer-preview";
 import { detectProjectRuntime } from "@/modules/webcontainers/lib/detect-project-runtime";
 import LoadingStep from "@/components/ui/loader";
 import { findFilePath } from "@/modules/playground/lib";
@@ -124,15 +124,19 @@ const Page = () => {
     writeFileSync,
   } = useWebContainer({ templateData });
 
-  const lastSyncedContent = useRef(new Map<string, string>()); // Replace with your key/value types
+  const lastSyncedContent = useRef(new Map<string, string>());
 
   const syncTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const resetupTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const terminalRunCommandRef = useRef<
+    ((command: string) => Promise<void>) | null
+  >(null);
   const hasAutoOpenedRef = useRef<boolean>(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<number>(0);
   const [isSyncingGitHub, setIsSyncingGitHub] = useState(false);
   const [forceContainerResetup, setForceContainerResetup] = useState(false);
-  
+  const [isRunningScript, setIsRunningScript] = useState(false);
+
   const templateHint = playgroundData?.isGitHubRepo
     ? undefined
     : typeof playgroundData?.template === "string"
@@ -141,18 +145,13 @@ const Page = () => {
 
   const runtimeProfile = useMemo(() => {
     if (!templateData) return null;
-    return detectProjectRuntime(templateData , templateHint);
-  }, [templateData , templateHint]);
+    return detectProjectRuntime(templateData, templateHint);
+  }, [templateData, templateHint]);
 
+  // Keep preview panel mounted so terminal remains visible for PLAIN_JS and PLAIN_TS
   useEffect(() => {
     if (!playgroundData) return;
-
-    const isPlainJsOrTs =
-      !playgroundData.isGitHubRepo &&
-      (playgroundData.template === "PLAIN_JS" ||
-        playgroundData.template === "PLAIN_TS");
-
-    // setIsPreviewVisible(!isPlainJsOrTs);
+    setIsPreviewVisible(true);
   }, [playgroundData?.id, playgroundData?.isGitHubRepo, playgroundData?.template]);
 
   useEffect(() => {
@@ -166,7 +165,7 @@ const Page = () => {
 
     if (!hasAutoOpenedRef.current && openFiles.length === 0) {
       hasAutoOpenedRef.current = true;
-      const detected = detectProjectRuntime(templateData , templateHint);
+      const detected = detectProjectRuntime(templateData, templateHint);
       if (detected.entryFilePath) {
         const entryFile = findFileByRelativePath(
           templateData,
@@ -177,7 +176,7 @@ const Page = () => {
         }
       }
     }
-  }, [templateData, setTemplateData, openFiles.length, openFile]);
+  }, [templateData, templateHint, setTemplateData, openFiles.length, openFile]);
 
   const wrappedHandleAddFile = useCallback(
     (newFile: TemplateFile, parentPath: string) => {
@@ -255,6 +254,16 @@ const Page = () => {
   }, []);
 
   const activeFile = openFiles.find((file) => file.id === activeFileId);
+
+  const activeFileExt = activeFile?.fileExtension?.toLowerCase() ?? "";
+  const isRunnableScript =
+    activeFileExt === "js" ||
+    activeFileExt === "mjs" ||
+    activeFileExt === "cjs" ||
+    activeFileExt === "ts" ||
+    activeFileExt === "mts" ||
+    activeFileExt === "cts";
+
   const hasUnsavedChanges = openFiles.some((file) => file.hasUnsavedChanges);
 
   const getFileRelativePath = useCallback(
@@ -404,87 +413,135 @@ const Page = () => {
   );
 
   const handleSaveAll = useCallback(async () => {
-  const unsavedFiles = openFiles.filter((f) => f.hasUnsavedChanges);
+    const unsavedFiles = openFiles.filter((f) => f.hasUnsavedChanges);
 
-  if (unsavedFiles.length === 0) {
-    toast.info("No unsaved changes");
-    return;
-  }
+    if (unsavedFiles.length === 0) {
+      toast.info("No unsaved changes");
+      return;
+    }
 
-  const latestTemplateData = useFileExplorer.getState().templateData;
-  if (!latestTemplateData) {
-    toast.error("Template data is not ready yet");
-    return;
-  }
+    const latestTemplateData = useFileExplorer.getState().templateData;
+    if (!latestTemplateData) {
+      toast.error("Template data is not ready yet");
+      return;
+    }
 
-  const unsavedByKey = new Map<string, TemplateFile>();
-  for (const file of unsavedFiles) {
-    unsavedByKey.set(formatTemplateFileName(file), file);
-  }
+    const unsavedByKey = new Map<string, TemplateFile>();
+    for (const file of unsavedFiles) {
+      unsavedByKey.set(formatTemplateFileName(file), file);
+    }
 
-  const updatedTemplateData: TemplateFolder = JSON.parse(
-    JSON.stringify(latestTemplateData),
-  );
-
-  const applyAllEdits = (items: TemplateFolder["items"]): TemplateFolder["items"] =>
-    items.map((item) => {
-      if ("folderName" in item) {
-        return { ...item, items: applyAllEdits(item.items) };
-      }
-      const match = unsavedByKey.get(formatTemplateFileName(item));
-      if (match) {
-        return { ...item, content: match.content };
-      }
-      return item;
-    });
-
-  updatedTemplateData.items = applyAllEdits(updatedTemplateData.items);
-
-  try {
-    await Promise.all(
-      unsavedFiles.map(async (file) => {
-        const filePath = findFilePath(file, updatedTemplateData);
-        if (!filePath) return;
-        lastSyncedContent.current.set(file.id, file.content);
-        if (writeFileSync) {
-          await writeFileSync(filePath, file.content);
-        }
-        if (instance?.fs) {
-          await instance.fs.writeFile(filePath, file.content);
-        }
-      }),
+    const updatedTemplateData: TemplateFolder = JSON.parse(
+      JSON.stringify(latestTemplateData),
     );
 
-    await saveTemplateData(updatedTemplateData);
-    setTemplateData(updatedTemplateData);
-    setLastSyncedAt(Date.now());
+    const applyAllEdits = (
+      items: TemplateFolder["items"],
+    ): TemplateFolder["items"] =>
+      items.map((item) => {
+        if ("folderName" in item) {
+          return { ...item, items: applyAllEdits(item.items) };
+        }
+        const match = unsavedByKey.get(formatTemplateFileName(item));
+        if (match) {
+          return { ...item, content: match.content };
+        }
+        return item;
+      });
 
-    const savedIds = new Set(unsavedFiles.map((f) => f.id));
-    setOpenFiles(
-      openFiles.map((f) =>
-        savedIds.has(f.id)
-          ? {
-              ...f,
-              originalContent: f.content,
-              hasUnsavedChanges: false,
-            }
-          : f,
-      ),
-    );
+    updatedTemplateData.items = applyAllEdits(updatedTemplateData.items);
 
-    toast.success(`Saved ${unsavedFiles.length} file(s)`);
-  } catch (err) {
-    console.error("Failed to save all files:", err);
-    toast.error("Failed to save some files");
-  }
-}, [
-  openFiles,
-  writeFileSync,
-  instance,
-  saveTemplateData,
-  setTemplateData,
-  setOpenFiles,
-]);
+    try {
+      await Promise.all(
+        unsavedFiles.map(async (file) => {
+          const filePath = findFilePath(file, updatedTemplateData);
+          if (!filePath) return;
+          lastSyncedContent.current.set(file.id, file.content);
+          if (writeFileSync) {
+            await writeFileSync(filePath, file.content);
+          }
+          if (instance?.fs) {
+            await instance.fs.writeFile(filePath, file.content);
+          }
+        }),
+      );
+
+      await saveTemplateData(updatedTemplateData);
+      setTemplateData(updatedTemplateData);
+      setLastSyncedAt(Date.now());
+
+      const savedIds = new Set(unsavedFiles.map((f) => f.id));
+      setOpenFiles(
+        openFiles.map((f) =>
+          savedIds.has(f.id)
+            ? {
+                ...f,
+                originalContent: f.content,
+                hasUnsavedChanges: false,
+              }
+            : f,
+        ),
+      );
+
+      toast.success(`Saved ${unsavedFiles.length} file(s)`);
+    } catch (err) {
+      console.error("Failed to save all files:", err);
+      toast.error("Failed to save some files");
+    }
+  }, [
+    openFiles,
+    writeFileSync,
+    instance,
+    saveTemplateData,
+    setTemplateData,
+    setOpenFiles,
+  ]);
+
+  const handleRunScript = useCallback(async () => {
+    if (!activeFile || !isRunnableScript || isRunningScript) return;
+    if (!instance) {
+      toast.error("WebContainer is not connected yet.");
+      return;
+    }
+
+    setIsRunningScript(true);
+    try {
+      if (activeFile.hasUnsavedChanges) {
+        await handleSave(activeFile.id);
+      } else {
+        const filePath = getFileRelativePath(activeFile);
+        await writeFileSync(filePath, activeFile.content);
+      }
+
+      const filePath = getFileRelativePath(activeFile);
+      const ext = (activeFile.fileExtension || "").toLowerCase();
+      const isTs = ext === "ts" || ext === "mts" || ext === "cts";
+
+      const command = isTs
+        ? `node ${filePath} || npx --yes tsx ${filePath}`
+        : `node ${filePath}`;
+
+      if (terminalRunCommandRef.current) {
+        await terminalRunCommandRef.current(command);
+      } else {
+        const proc = await instance.spawn("sh", ["-c", command]);
+        await proc.exit;
+      }
+    } catch (err) {
+      console.error("Failed to run file:", err);
+      toast.error("Failed to run script");
+    } finally {
+      setIsRunningScript(false);
+    }
+  }, [
+    activeFile,
+    isRunnableScript,
+    isRunningScript,
+    instance,
+    handleSave,
+    getFileRelativePath,
+    writeFileSync,
+  ]);
 
   const handleInsertAICode = useCallback(
     (
@@ -668,6 +725,18 @@ const Page = () => {
                 </Button>
               )}
 
+              {/* Run */}
+              {isRunnableScript && (
+                <button
+                  type="button"
+                  onClick={() => void handleRunScript()}
+                  disabled={isRunningScript || !instance}
+                  className="inline-flex h-9 items-center justify-center rounded-md border border-emerald-400/40 bg-emerald-400/15 px-3.5 text-sm font-semibold text-emerald-300 transition-all duration-200 hover:bg-emerald-400/25 disabled:pointer-events-none disabled:opacity-50"
+                >
+                  {isRunningScript ? "Running..." : "Run"}
+                </button>
+              )}
+
               {/* Save */}
               <div className="group relative inline-flex">
                 <button
@@ -846,6 +915,7 @@ const Page = () => {
                           forceResetup={forceContainerResetup}
                           lastSyncedAt={lastSyncedAt}
                           templateKey={templateHint}
+                          runCommandRef={terminalRunCommandRef}
                         />
                       </ResizablePanel>
                     </>
