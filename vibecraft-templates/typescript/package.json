@@ -1,9 +1,9 @@
 {
-  "name": "plain-ts-playground",
+  "name": "typescript-playground",
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "start": "node --experimental-strip-types index.ts || npx tsx index.ts"
+    "start": "npx tsx index.ts"
   },
   "devDependencies": {
     "tsx": "^4.19.0",

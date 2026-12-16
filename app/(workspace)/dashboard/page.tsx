@@ -1,5 +1,6 @@
 export const instant = false;
 
+import type { ComponentProps } from "react";
 import AddNewButton from "@/modules/dashboard/components/add-new";
 import AddRepo from "@/modules/dashboard/components/add-repo";
 import DashboardSearchView from "@/modules/dashboard/components/dashboard-search-view";

@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { AIChatSidePanel } from "@/modules/ai-chat/components/ai-chat-sidepanel";
 import { usePlayground } from "@/modules/playground/hooks/usePlayground";
 import { useFileExplorer } from "@/modules/playground/hooks/useFileExplorer";
+import { downloadPlaygroundAsZip } from "@/modules/playground/lib/export-zip";
 import {
   TemplateFile,
   TemplateFolder,
@@ -19,7 +20,17 @@ import React, {
   useMemo,
 } from "react";
 
-import { FileText, AlertCircle, X, Settings, RefreshCw } from "lucide-react";
+import {
+  FileText,
+  AlertCircle,
+  X,
+  Settings,
+  RefreshCw,
+  Download,
+  Play,
+  Save,
+  Files,
+} from "lucide-react";
 
 import {
   DropdownMenu,
@@ -84,10 +95,61 @@ function findFileByRelativePath(
   return null;
 }
 
+/* ------------------------------------------------------------------ */
+/* Presentation-only helpers                                           */
+/* ------------------------------------------------------------------ */
+
+// Lightweight CSS tooltip shown under a header control on hover.
+// The wrapper (not the button) is the hover target, so it also works
+// while the button is disabled.
+function Hint({
+  label,
+  children,
+}: {
+  label: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="group relative inline-flex">
+      {children}
+      <span className="pointer-events-none absolute left-1/2 top-full z-50 mt-2 -translate-x-1/2 -translate-y-1 whitespace-nowrap rounded-md border border-border/60 bg-popover px-2 py-1 text-[11px] font-medium text-popover-foreground opacity-0 shadow-lg transition-all duration-200 ease-out group-hover:translate-y-0 group-hover:opacity-100">
+        {label}
+      </span>
+    </div>
+  );
+}
+
+function HeaderDivider() {
+  return <div className="mx-0.5 hidden h-5 w-px bg-border/60 sm:block" />;
+}
+
+const iconButtonClass =
+  "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors duration-200 hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FFD700]/40 disabled:pointer-events-none disabled:opacity-40";
+
+const secondaryButtonClass =
+  "inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-border/60 bg-transparent px-3 text-xs font-medium text-foreground/80 transition-colors duration-200 hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FFD700]/40 disabled:pointer-events-none disabled:opacity-40";
+
+const primaryButtonClass =
+  "inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[#FFD700] px-3.5 text-xs font-semibold text-zinc-950 shadow-sm transition-colors duration-200 hover:bg-[#FFD700]/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FFD700]/50 disabled:pointer-events-none disabled:bg-muted disabled:text-muted-foreground disabled:shadow-none";
+
+const runButtonClass =
+  "inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-emerald-400/30 bg-emerald-400/10 px-3 text-xs font-semibold text-emerald-300 transition-colors duration-200 hover:bg-emerald-400/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/40 disabled:pointer-events-none disabled:opacity-50";
+
+const fileTabClass = [
+  "group relative h-8 shrink-0 rounded-md border border-transparent px-3 text-xs font-medium text-muted-foreground",
+  "transition-colors duration-200 hover:bg-muted/50 hover:text-foreground",
+  "data-[state=active]:border-border/60 data-[state=active]:bg-background data-[state=active]:text-foreground",
+  "data-active:border-border/60 data-active:bg-background data-active:text-foreground",
+  // slim brand indicator on the active tab
+  "before:absolute before:inset-x-2 before:top-0 before:h-[2px] before:rounded-b-full before:bg-[#FFD700] before:opacity-0 before:transition-opacity",
+  "data-[state=active]:before:opacity-100 data-active:before:opacity-100",
+].join(" ");
+
 const Page = () => {
   const { id } = useParams<{ id: string }>();
   const ai = useAISuggestions();
   const [isPreviewVisible, setIsPreviewVisible] = useState(true);
+  const [isExportingZip, setIsExportingZip] = useState(false);
   const [isChatOpen, setIsChatOpen] = useState(false);
   const {
     playgroundData,
@@ -581,6 +643,56 @@ const Page = () => {
     [activeFile, handleEditorChange],
   );
 
+  const handleExportZip = useCallback(async () => {
+    const latestTemplateData =
+      useFileExplorer.getState().templateData || templateData;
+    if (!latestTemplateData || isExportingZip) return;
+
+    setIsExportingZip(true);
+    try {
+      const snapshot: TemplateFolder = JSON.parse(
+        JSON.stringify(latestTemplateData),
+      );
+
+      const unsavedByPath = new Map<string, string>();
+      for (const file of openFiles) {
+        if (file.hasUnsavedChanges) {
+          const path = findFilePath(file, snapshot);
+          if (path) unsavedByPath.set(path, file.content);
+        }
+      }
+
+      const mergeUnsaved = (
+        items: TemplateFolder["items"],
+        prefix = "",
+      ): TemplateFolder["items"] =>
+        items.map((item) => {
+          if ("folderName" in item) {
+            const nextPrefix = prefix
+              ? `${prefix}/${item.folderName}`
+              : item.folderName;
+            return { ...item, items: mergeUnsaved(item.items, nextPrefix) };
+          }
+          const name = formatTemplateFileName(item);
+          const fullPath = prefix ? `${prefix}/${name}` : name;
+          if (unsavedByPath.has(fullPath)) {
+            return { ...item, content: unsavedByPath.get(fullPath)! };
+          }
+          return item;
+        });
+
+      snapshot.items = mergeUnsaved(snapshot.items);
+
+      await downloadPlaygroundAsZip(snapshot, playgroundData?.title);
+      toast.success("Downloaded project ZIP");
+    } catch (err) {
+      console.error("Failed to export ZIP:", err);
+      toast.error("Failed to export project as ZIP");
+    } finally {
+      setIsExportingZip(false);
+    }
+  }, [templateData, isExportingZip, openFiles, playgroundData?.title]);
+
   const handleSyncGitHub = useCallback(async () => {
     if (!id || isSyncingGitHub) return;
     setIsSyncingGitHub(true);
@@ -633,14 +745,22 @@ const Page = () => {
   if (error) {
     return (
       <div className="flex h-[calc(100vh-4rem)] flex-col items-center justify-center p-4">
-        <AlertCircle className="mb-4 h-12 w-12 text-red-500" />
-        <h2 className="mb-2 text-xl font-semibold text-red-600">
-          Something went wrong
-        </h2>
-        <p className="mb-4 text-gray-600">{error}</p>
-        <Button onClick={() => window.location.reload()} variant="destructive">
-          Try again
-        </Button>
+        <div className="flex w-full max-w-md flex-col items-center rounded-2xl border border-border/70 bg-card/40 p-8 text-center">
+          <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-xl border border-destructive/30 bg-destructive/10">
+            <AlertCircle className="h-6 w-6 text-destructive" />
+          </div>
+          <h2 className="mb-1.5 text-lg font-semibold text-foreground">
+            Something went wrong
+          </h2>
+          <p className="mb-5 text-sm text-muted-foreground">{error}</p>
+          <Button
+            onClick={() => window.location.reload()}
+            variant="destructive"
+            className="rounded-lg"
+          >
+            Try again
+          </Button>
+        </div>
       </div>
     );
   }
@@ -648,11 +768,11 @@ const Page = () => {
   if (isLoading) {
     return (
       <div className="flex h-[calc(100vh-4rem)] flex-col items-center justify-center p-4">
-        <div className="w-full max-w-md rounded-lg border p-6 shadow-sm">
-          <h2 className="mb-6 text-center text-xl font-semibold">
+        <div className="w-full max-w-md rounded-2xl border border-border/70 bg-card/40 p-8 shadow-sm">
+          <h2 className="mb-6 text-center text-lg font-semibold tracking-tight text-foreground">
             Loading Playground
           </h2>
-          <div className="mb-8">
+          <div className="mb-2">
             <LoadingStep
               currentStep={1}
               step={1}
@@ -687,87 +807,118 @@ const Page = () => {
         />
 
         <SidebarInset className="flex min-w-0 flex-1 flex-col overflow-hidden">
-          <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b bg-background/95 px-3 backdrop-blur-sm sm:h-16 sm:px-4">
-            <div className="flex min-w-0 flex-1 items-center gap-2">
-              <SidebarTrigger className="-ml-1 shrink-0 transition-transform duration-200 ease-out hover:scale-105 active:scale-95" />
-              <Separator orientation="vertical" className="mr-1 h-4 shrink-0" />
-              <div className="flex min-w-0 flex-1 flex-col">
+          <header className="relative z-20 flex h-12 shrink-0 items-center justify-between gap-3 border-b border-border/60 bg-background/80 px-3 backdrop-blur-md sm:px-4">
+            {/* Left: identity */}
+            <div className="flex min-w-0 flex-1 items-center gap-2.5">
+              <SidebarTrigger className="-ml-1 h-8 w-8 shrink-0 rounded-lg text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground" />
+              <Separator orientation="vertical" className="h-4 shrink-0" />
+              <div className="flex min-w-0 flex-1 flex-col justify-center">
                 <div className="flex items-center gap-2">
-                  <h1 className="truncate text-sm font-medium tracking-tight">
+                  <h1 className="truncate text-sm font-semibold tracking-tight text-foreground">
                     {playgroundData?.title || "Code Playground"}
                   </h1>
                   {runtimeProfile && (
-                    <span className="shrink-0 rounded-md border border-amber-400/25 bg-amber-400/10 px-2 py-0.5 text-[11px] font-medium text-amber-300">
+                    <span className="shrink-0 rounded-md border border-[#FFD700]/30 bg-[#FFD700]/10 px-2 py-0.5 text-[11px] font-medium text-[#FFD700]">
                       {runtimeProfile.frameworkLabel}
                     </span>
                   )}
                 </div>
-                <p className="truncate text-xs text-muted-foreground">
-                  {openFiles.length} File(s) open
-                  {hasUnsavedChanges && " • Unsaved changes"}
+                <p className="flex items-center gap-1.5 truncate text-[11px] text-muted-foreground">
+                  <span>{openFiles.length} File(s) open</span>
+                  {hasUnsavedChanges && (
+                    <span className="inline-flex items-center gap-1 text-amber-400">
+                      <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
+                      Unsaved changes
+                    </span>
+                  )}
                 </p>
               </div>
             </div>
-            <div className="flex shrink-0 items-center gap-3">
+
+            {/* Right: actions, grouped by purpose */}
+            <div className="flex shrink-0 items-center gap-1.5">
+              {/* Project actions */}
               {Boolean(playgroundData?.isGitHubRepo) && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => void handleSyncGitHub()}
-                  disabled={isSyncingGitHub}
-                  className="h-9 gap-1.5 border-amber-400/35 bg-amber-400/10 text-xs font-medium text-amber-300 hover:bg-amber-400/20 hover:text-amber-200"
-                >
-                  <RefreshCw
-                    className={`h-3.5 w-3.5 ${isSyncingGitHub ? "animate-spin" : ""}`}
-                  />
-                  <span>{isSyncingGitHub ? "Syncing..." : "Sync GitHub"}</span>
-                </Button>
+                <Hint label="Pull latest from GitHub">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void handleSyncGitHub()}
+                    disabled={isSyncingGitHub}
+                    aria-label="Sync GitHub"
+                    className={secondaryButtonClass}
+                  >
+                    <RefreshCw
+                      className={`h-3.5 w-3.5 ${isSyncingGitHub ? "animate-spin" : ""}`}
+                    />
+                    <span className="hidden lg:inline">
+                      {isSyncingGitHub ? "Syncing..." : "Sync GitHub"}
+                    </span>
+                  </Button>
+                </Hint>
               )}
 
-              {/* Run */}
+              <Hint label={isExportingZip ? "Exporting..." : "Export ZIP"}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => void handleExportZip()}
+                  disabled={!templateData || isExportingZip}
+                  aria-label="Export ZIP"
+                  className={iconButtonClass}
+                >
+                  <Download
+                    className={`h-4 w-4 ${isExportingZip ? "animate-pulse" : ""}`}
+                  />
+                </Button>
+              </Hint>
+
+              <HeaderDivider />
+
+              {/* Run + save */}
               {isRunnableScript && (
                 <button
                   type="button"
                   onClick={() => void handleRunScript()}
                   disabled={isRunningScript || !instance}
-                  className="inline-flex h-9 items-center justify-center rounded-md border border-emerald-400/40 bg-emerald-400/15 px-3.5 text-sm font-semibold text-emerald-300 transition-all duration-200 hover:bg-emerald-400/25 disabled:pointer-events-none disabled:opacity-50"
+                  className={runButtonClass}
                 >
-                  {isRunningScript ? "Running..." : "Run"}
+                  <Play className="h-3.5 w-3.5 fill-current" />
+                  <span>{isRunningScript ? "Running..." : "Run"}</span>
                 </button>
               )}
 
-              {/* Save */}
-              <div className="group relative inline-flex">
+              <Hint label="Ctrl + S">
                 <button
                   type="button"
                   onClick={() => void handleSave()}
                   disabled={!activeFile || !activeFile.hasUnsavedChanges}
-                  className="inline-flex h-9 items-center justify-center rounded-md bg-linear-to-r from-amber-400 via-yellow-300 to-amber-400 px-3.5 text-sm font-semibold text-zinc-950 shadow-[0_0_20px_rgba(250,204,21,0.35)] transition-all duration-300 ease-out hover:-translate-y-0.5 hover:from-yellow-300 hover:via-amber-300 hover:to-yellow-400 hover:shadow-[0_0_26px_rgba(250,204,21,0.55)] active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/80 disabled:pointer-events-none disabled:translate-y-0 disabled:opacity-65 disabled:saturate-75 disabled:shadow-none sm:px-4"
+                  aria-label="Save"
+                  className={primaryButtonClass}
                 >
-                  Save
+                  <Save className="h-3.5 w-3.5" />
+                  <span>Save</span>
                 </button>
-                <span className="pointer-events-none absolute -bottom-8 left-1/2 z-50 -translate-x-1/2 translate-y-1 whitespace-nowrap rounded-md border border-amber-400/35 bg-zinc-950/95 px-2 py-1 text-[11px] font-medium text-amber-300 opacity-0 shadow-lg transition-all duration-200 ease-out group-hover:translate-y-0 group-hover:opacity-100">
-                  Ctrl + S
-                </span>
-              </div>
+              </Hint>
 
-              {/* Save All */}
-              <div className="group relative inline-flex">
+              <Hint label="Ctrl + Shift + S">
                 <button
                   type="button"
                   onClick={() => void handleSaveAll()}
                   disabled={!hasUnsavedChanges}
-                  className="inline-flex h-9 items-center justify-center rounded-md bg-linear-to-r from-amber-400 via-yellow-300 to-amber-400 px-3.5 text-sm font-semibold text-zinc-950 shadow-[0_0_20px_rgba(250,204,21,0.35)] transition-all duration-300 ease-out hover:-translate-y-0.5 hover:from-yellow-300 hover:via-amber-300 hover:to-yellow-400 hover:shadow-[0_0_26px_rgba(250,204,21,0.55)] active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/80 disabled:pointer-events-none disabled:translate-y-0 disabled:opacity-65 disabled:saturate-75 disabled:shadow-none sm:px-4"
+                  aria-label="Save All"
+                  className={secondaryButtonClass}
                 >
-                  Save All
+                  <Files className="h-3.5 w-3.5" />
+                  <span className="hidden md:inline">Save All</span>
                 </button>
-                <span className="pointer-events-none absolute -bottom-8 left-1/2 z-50 -translate-x-1/2 translate-y-1 whitespace-nowrap rounded-md border border-amber-400/35 bg-zinc-950/95 px-2 py-1 text-[11px] font-medium text-amber-300 opacity-0 shadow-lg transition-all duration-200 ease-out group-hover:translate-y-0 group-hover:opacity-100">
-                  Ctrl + Shift + S
-                </span>
-              </div>
+              </Hint>
 
-              {/* Toggle AI */}
+              <HeaderDivider />
+
+              {/* Tools */}
               <ToggleAI
                 isEnabled={ai.isEnabled}
                 onToggle={ai.toggleEnabled}
@@ -776,28 +927,28 @@ const Page = () => {
                 onOpenChat={() => setIsChatOpen(true)}
               />
 
-              {/* Settings */}
               <DropdownMenu>
                 <DropdownMenuTrigger
                   type="button"
-                  className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-amber-400/35 bg-amber-400/10 text-amber-300 transition-all duration-200 ease-out hover:-translate-y-0.5 hover:border-amber-300/70 hover:bg-amber-400/20 hover:text-amber-200 active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/80"
+                  aria-label="Playground settings"
+                  className={iconButtonClass}
                 >
-                  <Settings className="size-5" />
+                  <Settings className="size-4.5" />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent
                   align="end"
-                  className="min-w-44 border-amber-400/25 bg-zinc-950/95 text-amber-100 shadow-xl backdrop-blur-sm"
+                  className="min-w-44 border-border/60 bg-popover/95 shadow-xl backdrop-blur-md"
                 >
                   <DropdownMenuItem
                     onClick={() => setIsPreviewVisible(!isPreviewVisible)}
-                    className="cursor-pointer text-xs font-medium focus:bg-amber-400/15 focus:text-amber-200"
+                    className="cursor-pointer text-xs font-medium"
                   >
                     {isPreviewVisible ? "Hide" : "Show"} Preview
                   </DropdownMenuItem>
-                  <DropdownMenuSeparator className="bg-amber-400/15" />
+                  <DropdownMenuSeparator />
                   <DropdownMenuItem
                     onClick={closeAllFiles}
-                    className="cursor-pointer text-xs font-medium text-amber-300/90 focus:bg-amber-400/15 focus:text-amber-200"
+                    className="cursor-pointer text-xs font-medium"
                   >
                     Close all files
                   </DropdownMenuItem>
@@ -809,41 +960,44 @@ const Page = () => {
           <main className="flex min-h-0 flex-1 flex-col bg-background">
             <div className="flex h-full min-h-0 flex-col">
               {openFiles.length > 0 && (
-                <div className="border-b border-border bg-muted/30">
+                <div className="border-b border-border/60 bg-muted/20">
                   <Tabs
                     value={activeFileId || ""}
                     onValueChange={setActiveFileId}
                   >
-                    <div className="flex items-center justify-between px-3 py-1.5">
-                      <TabsList className="h-8 gap-1 bg-transparent p-0">
-                        {openFiles.map((file) => (
-                          <TabsTrigger
-                            key={file.id}
-                            value={file.id}
-                            className="group relative h-7 rounded-md border border-transparent px-2.5 text-xs data-[state=active]:border-border data-[state=active]:bg-background data-[state=active]:text-foreground"
-                          >
-                            <div className="flex items-center gap-1.5">
-                              <FileText className="size-3.5 text-muted-foreground" />
-                              <span>{formatTemplateFileName(file)}</span>
-                              {file.hasUnsavedChanges && (
-                                <span className="h-2 w-2 rounded-full bg-amber-400" />
-                              )}
-                              <span
-                                className="ml-1 flex h-4 w-4 cursor-pointer items-center justify-center rounded-sm opacity-0 transition-opacity hover:bg-destructive hover:text-destructive-foreground group-hover:opacity-100"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  closeFile(file.id);
-                                }}
-                              >
-                                <X className="h-3 w-3" />
-                              </span>
-                            </div>
-                          </TabsTrigger>
-                        ))}
-                      </TabsList>
+                    <div className="flex items-center justify-between gap-2 px-2 py-1.5">
+                      {/* Tabs scroll horizontally when many files are open */}
+                      <div className="min-w-0 flex-1 overflow-x-auto scrollbar-none [&::-webkit-scrollbar]:hidden">
+                        <TabsList className="h-8 w-max gap-1 bg-transparent p-0">
+                          {openFiles.map((file) => (
+                            <TabsTrigger
+                              key={file.id}
+                              value={file.id}
+                              className={fileTabClass}
+                            >
+                              <div className="flex items-center gap-1.5">
+                                <FileText className="size-3.5 text-muted-foreground" />
+                                <span>{formatTemplateFileName(file)}</span>
+                                {file.hasUnsavedChanges && (
+                                  <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
+                                )}
+                                <span
+                                  className="ml-0.5 flex h-4 w-4 cursor-pointer items-center justify-center rounded-sm text-muted-foreground opacity-0 transition-all hover:bg-destructive hover:text-destructive-foreground group-hover:opacity-100 group-data-[state=active]:opacity-70 group-data-[state=active]:hover:opacity-100"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    closeFile(file.id);
+                                  }}
+                                >
+                                  <X className="h-3 w-3" />
+                                </span>
+                              </div>
+                            </TabsTrigger>
+                          ))}
+                        </TabsList>
+                      </div>
                       {openFiles.length > 1 && (
                         <Button
-                          className="h-6 px-2 text-xs text-muted-foreground hover:text-foreground"
+                          className="h-7 shrink-0 rounded-md px-2.5 text-xs text-muted-foreground hover:bg-muted/60 hover:text-foreground"
                           size="sm"
                           variant="ghost"
                           onClick={closeAllFiles}
@@ -881,17 +1035,31 @@ const Page = () => {
                         }}
                       />
                     ) : (
-                      <div className="flex h-full flex-col items-center justify-center gap-4 px-4 text-center text-muted-foreground">
-                        <div className="flex size-16 items-center justify-center rounded-2xl border border-amber-400/20 bg-amber-400/5 shadow-[0_0_24px_rgba(250,204,21,0.08)]">
-                          <FileText className="size-10 text-amber-300/75" />
+                      <div className="flex h-full flex-col items-center justify-center gap-5 px-4 text-center text-muted-foreground">
+                        <div className="flex size-16 items-center justify-center rounded-2xl border border-[#FFD700]/20 bg-[#FFD700]/4">
+                          <FileText className="size-8 text-[#FFD700]/70" />
                         </div>
                         <div className="space-y-1">
-                          <p className="text-lg font-medium tracking-tight text-foreground/90">
+                          <p className="text-lg font-semibold tracking-tight text-foreground">
                             No files open
                           </p>
                           <p className="text-sm text-muted-foreground">
                             Select a file from the explorer to start editing
                           </p>
+                        </div>
+                        <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-xs text-muted-foreground">
+                          <span className="inline-flex items-center gap-1.5">
+                            <kbd className="rounded-md border border-border/60 bg-muted/40 px-1.5 py-0.5 font-mono text-[11px]">
+                              Ctrl S
+                            </kbd>
+                            Save
+                          </span>
+                          <span className="inline-flex items-center gap-1.5">
+                            <kbd className="rounded-md border border-border/60 bg-muted/40 px-1.5 py-0.5 font-mono text-[11px]">
+                              Ctrl Shift S
+                            </kbd>
+                            Save all
+                          </span>
                         </div>
                       </div>
                     )}
@@ -899,7 +1067,10 @@ const Page = () => {
 
                   {isPreviewVisible && templateData && (
                     <>
-                      <ResizableHandle withHandle />
+                      <ResizableHandle
+                        withHandle
+                        className="bg-border/60 transition-colors hover:bg-[#FFD700]/40"
+                      />
                       <ResizablePanel
                         defaultSize={50}
                         minSize={25}
